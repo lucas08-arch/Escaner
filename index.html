@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Escáner de códigos</title>
+<meta name="claude:search" content="Escáner de códigos de barras y QR con la cámara del celular. Cada código escaneado se agrega a una lista y, si se repite, se suman las cantidades. La lista se puede editar, ponerle nombre a cada código y descargar como planilla de Excel. Parecido a un contador de inventario o stock.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0f1217);--ink:light-dark(#10131a,#e9edf3);--mute:light-dark(#5b6270,#9ba4b3);--line:light-dark(#e3e6ec,#262c36);--card:light-dark(#f4f6f9,#161b23);--blue:light-dark(#0b4f8a,#0d3459);--red:light-dark(#c1121f,#ff5a63)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Literata,Georgia,serif;overflow-x:clip;font-variant-numeric:tabular-nums}
+.wrap{max-width:760px;margin:0 auto;padding:0 16px}
+button,input{font:inherit;color:inherit}
+button{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card);padding:0 16px;cursor:pointer}
+button:disabled{opacity:.35;cursor:default}
+input{font-size:16px;min-height:44px;border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:0 12px;width:100%}
+[hidden]{display:none!important}
+:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.hero{background:var(--blue);color:#fff;padding:22px 0 26px}
+.hero h1{font-size:clamp(32px,8vw,46px);line-height:1.05;font-weight:600;margin:0 0 6px}
+.hero p{margin:0 0 18px;color:#d7e4f2;max-width:34em}
+.bars{display:block;width:100%;height:clamp(70px,16vw,110px);margin:0 0 18px}
+.scan{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.scan label,.scan button{display:flex;align-items:center;justify-content:center;gap:8px;min-height:56px;border-radius:12px;font-weight:600;cursor:pointer;text-align:center;padding:0 12px}
+.scan label{background:var(--red);color:#fff;border:0}
+.scan button{background:transparent;color:#fff;border:2px solid #fff6}
+.scan input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+#live{margin-top:14px;border-radius:12px;overflow:hidden;background:#000}
+#live video{width:100%!important;display:block}
+.last{margin-top:14px;min-height:64px;border-radius:12px;background:#ffffff14;padding:10px 14px;display:flex;align-items:center;gap:14px}
+.last b{font-size:30px;line-height:1;color:#fff}
+.last .lc{overflow-wrap:anywhere}
+.last small{display:block;color:#c7d6e6;font-size:14px}
+.last.bad{background:#c1121f40}
+.last.ok{animation:pop .5s}
+@keyframes pop{from{background:#ffffff55}}
+</style>
+<header class="hero">
+  <div class="wrap">
+    <h1>Escáner de códigos</h1>
+    <p>Escaneá con la cámara: cada código se suma a la lista y, si se repite, aumenta la cantidad. Al final lo bajás a Excel.</p>
+    <svg class="bars" viewBox="0 0 400 100" preserveAspectRatio="none" aria-hidden="true">
+      <g fill="#fff" id="barg"></g>
+      <rect x="0" y="47" width="400" height="3" fill="#ff5a63"/>
+    </svg>
+    <div class="scan">
+      <label for="foto"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>Sacar foto del código<input id="foto" type="file" accept="image/*" capture="environment"></label>
+      <button id="vivo" type="button">Escaneo en vivo</button>
+    </div>
+    <div id="live" hidden></div>
+    <div id="last" class="last" aria-live="polite"><small>Todavía no escaneaste nada. Tocá “Sacar foto del código” y apuntá al código de barras o QR.</small></div>
+  </div>
+</header>
+
+<style>
+.ctl{padding-top:18px;padding-bottom:6px;display:grid;gap:14px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.row>input{flex:1 1 180px}
+.step{display:flex;align-items:center;gap:6px}
+.step input{width:72px;text-align:center}
+.step button{width:44px;padding:0;font-size:20px}
+.lbl{font-size:14px;color:var(--mute);margin:0 0 4px}
+#add{background:var(--ink);color:var(--bg);border:0;font-weight:600}
+</style>
+<section class="wrap ctl">
+  <div>
+    <p class="lbl">Cantidad que suma cada escaneo</p>
+    <div class="step"><button type="button" id="sm" aria-label="Menos">−</button><input id="st" type="number" inputmode="numeric" min="1" value="1" aria-label="Cantidad por escaneo"><button type="button" id="sp" aria-label="Más">+</button></div>
+  </div>
+  <form id="manual">
+    <p class="lbl">¿No se lee? Escribilo a mano</p>
+    <div class="row"><input id="code" inputmode="text" autocomplete="off" placeholder="Código" aria-label="Código a mano"><button id="add" type="submit">Agregar</button></div>
+  </form>
+</section>
+
+<style>
+.sum{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:14px 0}
+.sum div{border-top:3px solid var(--blue);padding-top:6px}
+:root[data-theme=dark] .sum div{border-color:#4b8fd1}
+.sum b{font-size:40px;line-height:1.05;font-weight:600;display:block}
+.sum b.r{color:var(--red)}
+.sum span{font-size:14px;color:var(--mute)}
+.acts{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 14px}
+#xl{background:#1d6f42;color:#fff;border:0;font-weight:600}
+.status{font-size:13px;color:var(--mute);margin:0 0 8px}
+#list{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
+#list li{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+#list .c{font-weight:600;overflow-wrap:anywhere;display:block;font-size:15px}
+#list .nm{min-height:36px;font-size:16px;margin-top:4px;border-style:dashed}
+.q{display:flex;align-items:center;gap:4px}
+.q button{width:40px;padding:0;font-size:20px}
+.q .n{min-width:2.4em;text-align:center;font-size:22px;font-weight:600}
+.x{width:40px;padding:0;color:var(--red);font-size:20px;background:transparent}
+.empty{color:var(--mute);padding:18px 0}
+.conf{display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:var(--card);border-radius:12px;padding:10px 12px;margin:0 0 12px}
+.conf button.y{background:var(--red);color:#fff;border:0}
+textarea{width:100%;height:120px;font:14px/1.4 Literata,serif;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:8px}
+footer{color:var(--mute);font-size:13px;padding:24px 0 40px}
+</style>
+<main class="wrap">
+  <div class="sum"><div><b id="kinds">0</b><span>códigos distintos</span></div><div><b id="units" class="r">0</b><span>unidades en total</span></div></div>
+  <div class="acts">
+    <button type="button" id="xl">Descargar Excel</button>
+    <button type="button" id="copy">Copiar tabla</button>
+    <button type="button" id="undo" disabled>Deshacer</button>
+    <button type="button" id="clear">Vaciar lista</button>
+  </div>
+  <div id="confirm" class="conf" hidden><span>¿Borrar toda la lista?</span><button type="button" class="y" id="yes">Sí, borrar</button><button type="button" id="no">Cancelar</button></div>
+  <div id="copybox" hidden><p class="lbl">Seleccioná y copiá este texto; se pega directo en Excel:</p><textarea id="tsv" readonly></textarea></div>
+  <p class="status" id="status">Guardando en este dispositivo…</p>
+  <input id="q" type="search" placeholder="Buscar código o nombre" aria-label="Buscar" style="margin-bottom:8px">
+  <ul id="list"></ul>
+  <p class="empty" id="empty">La lista está vacía. Lo que escanees aparece acá, lo último arriba.</p>
+  <footer>Consejo: para códigos de barras comunes, sacá la foto con el código derecho (horizontal), cerca y con buena luz. En vivo, un código que queda frente a la cámara cuenta una sola vez: para sumarlo de nuevo, sacalo de cuadro un segundo y volvé a apuntar.</footer>
+  <div id="filereader" style="position:absolute;left:-9999px;width:300px;height:10px;overflow:hidden" aria-hidden="true"></div>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script>
+{
+const $=s=>document.querySelector(s);
+const LS='escaner-items-v1';
+const use=n=>(window.claude&&claude.use)?Promise.resolve(claude.use(n)).catch(()=>null):Promise.resolve(null);
+let items=new Map(),undo=[],db=null,dl=null,synced=false,fr=null,live=null,lastCode='',lastAt=0;
+const busy=new Map();
+
+// decorative barcode
+{let x=6,h='';const w=[3,1,2,1,4,1,1,3,2,1,1,2,3,1,2,4,1,1,2,1,3,2,1,1,4,2,1,3,1,2,1,1,2,3,1,4,1,2,1,1,3,1,2,2,1,3,1,1,2,4,1,2,1,3];
+for(let i=0;x<392;i++){const b=w[i%w.length]*2.2;if(i%2===0)h+=`<rect x="${x}" y="0" width="${b}" height="100"/>`;x+=b+1.6}$('#barg').innerHTML=h}
+
+try{JSON.parse(localStorage.getItem(LS)||'[]').forEach(i=>{if(i&&typeof i.code==='string')items.set(i.code,i)})}catch(e){}
+
+const idOf=c=>'c'+[...new TextEncoder().encode(c)].map(b=>b.toString(16).padStart(2,'0')).join('').slice(0,400);
+const saveLocal=()=>{try{localStorage.setItem(LS,JSON.stringify([...items.values()]))}catch(e){}};
+const status=t=>{$('#status').textContent=t};
+function push(code){
+  if(!db)return;
+  if(busy.get(code)){busy.set(code,2);return}
+  busy.set(code,1);
+  const it=items.get(code),ref=db.doc('items/'+idOf(code));
+  (it?ref.set({code:it.code,name:it.name||'',qty:it.qty,t:it.t}):ref.delete())
+    .catch(()=>status('No se pudo guardar en la nube; queda guardado en este dispositivo'))
+    .finally(()=>{const again=busy.get(code)===2;busy.delete(code);if(again)push(code)});
+}
+const store=code=>{saveLocal();push(code)};
+const step=()=>Math.max(1,parseInt($('#st').value,10)||1);
+
+function change(code,f){
+  const prev=items.get(code);
+  undo.push({code,prev:prev?{...prev}:null});if(undo.length>100)undo.shift();
+  const next=f(prev?{...prev}:null);
+  if(next){if(!prev||next.qty!==prev.qty)next.t=Date.now();items.set(code,next)}else items.delete(code);
+  store(code);render();
+}
+function beep(){try{navigator.vibrate&&navigator.vibrate(60)}catch(e){}
+  try{const a=new (window.AudioContext||window.webkitAudioContext)(),o=a.createOscillator(),g=a.createGain();o.frequency.value=1250;g.gain.value=.08;o.connect(g).connect(a.destination);o.start();o.stop(a.currentTime+.09);setTimeout(()=>a.close(),300)}catch(e){}}
+function show(html,cls){const l=$('#last');l.className='last';void l.offsetWidth;l.className='last '+(cls||'');l.innerHTML=html}
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function add(code,n){
+  code=String(code).trim();if(!code)return;
+  change(code,p=>p?{...p,qty:p.qty+n}:{code,name:'',qty:n});
+  const it=items.get(code);beep();
+  show(`<b>+${n}</b><div><span class="lc">${esc(code)}</span><small>${it.name?esc(it.name)+' · ':''}Total: ${it.qty}</small></div>`,'ok');
+}
+const fail=t=>show(`<small>${esc(t)}</small>`,'bad');
+
+// list
+const list=$('#list');
+function rowEl(code){
+  const li=document.createElement('li');li.dataset.k=code;
+  li.innerHTML='<div><span class="c"></span><input class="nm" placeholder="Nombre (opcional)" aria-label="Nombre del producto"></div><div class="q"><button type="button" class="m" aria-label="Restar uno">−</button><span class="n"></span><button type="button" class="p" aria-label="Sumar uno">+</button></div><button type="button" class="x" aria-label="Borrar este código">×</button>';
+  return li;
+}
+const sorted=()=>[...items.values()].sort((a,b)=>(b.t||0)-(a.t||0));
+function render(){
+  const q=$('#q').value.trim().toLowerCase();
+  const all=sorted(),shown=all.filter(i=>!q||i.code.toLowerCase().includes(q)||(i.name||'').toLowerCase().includes(q));
+  const old=new Map([...list.children].map(r=>[r.dataset.k,r]));
+  shown.forEach((it,i)=>{
+    const r=old.get(it.code)||rowEl(it.code);old.delete(it.code);
+    r.querySelector('.c').textContent=it.code;
+    const nm=r.querySelector('.nm');if(document.activeElement!==nm&&nm.value!==(it.name||''))nm.value=it.name||'';
+    r.querySelector('.n').textContent=it.qty;r.querySelector('.m').disabled=it.qty<=1;
+    if(list.children[i]!==r)list.insertBefore(r,list.children[i]||null);
+  });
+  old.forEach(r=>r.remove());
+  $('#kinds').textContent=all.length;
+  $('#units').textContent=all.reduce((s,i)=>s+i.qty,0);
+  $('#empty').hidden=shown.length>0;
+  $('#empty').textContent=all.length?'Ningún código coincide con la búsqueda.':'La lista está vacía. Lo que escanees aparece acá, lo último arriba.';
+  $('#undo').disabled=!undo.length;
+}
+list.addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;const code=b.closest('li').dataset.k;
+  if(b.classList.contains('p'))change(code,p=>p&&{...p,qty:p.qty+1});
+  else if(b.classList.contains('m'))change(code,p=>p&&{...p,qty:Math.max(1,p.qty-1)});
+  else if(b.classList.contains('x'))change(code,()=>null);
+});
+list.addEventListener('change',e=>{
+  if(!e.target.classList.contains('nm'))return;const code=e.target.closest('li').dataset.k,v=e.target.value.trim();
+  if((items.get(code)||{}).name!==v)change(code,p=>p&&{...p,name:v});
+});
+$('#q').addEventListener('input',render);
+$('#undo').onclick=()=>{
+  const u=undo.pop();if(!u)return;
+  if(u.all){items=new Map(u.all.map(i=>[i.code,i]));u.all.forEach(i=>store(i.code))}
+  else{if(u.prev)items.set(u.code,u.prev);else items.delete(u.code);store(u.code)}
+  render();show('<small>Deshecho.</small>');
+};
+$('#clear').onclick=()=>{if(items.size)$('#confirm').hidden=false};
+$('#no').onclick=()=>{$('#confirm').hidden=true};
+$('#yes').onclick=()=>{
+  $('#confirm').hidden=true;const all=[...items.values()];if(!all.length)return;
+  undo.push({all:all.map(i=>({...i}))});items.clear();all.forEach(i=>store(i.code));render();
+  show('<small>Lista vaciada. Podés tocar “Deshacer”.</small>');
+};
+
+// step
+$('#sm').onclick=()=>{$('#st').value=Math.max(1,step()-1)};
+$('#sp').onclick=()=>{$('#st').value=step()+1};
+$('#manual').addEventListener('submit',e=>{e.preventDefault();const c=$('#code').value;if(c.trim()){add(c,step());$('#code').value=''}});
+
+// photo scan
+function reader(){if(!window.Html5Qrcode)throw new Error('lib');return fr||(fr=new Html5Qrcode('filereader',{verbose:false,experimentalFeatures:{useBarCodeDetectorIfSupported:true}}))}
+async function prep(file,max,rot){
+  const bmp=await createImageBitmap(file);
+  const s=Math.min(1,max/Math.max(bmp.width,bmp.height)),w=Math.round(bmp.width*s),h=Math.round(bmp.height*s);
+  const c=document.createElement('canvas');c.width=rot?h:w;c.height=rot?w:h;const x=c.getContext('2d');
+  if(rot){x.translate(h,0);x.rotate(Math.PI/2)}x.drawImage(bmp,0,0,w,h);bmp.close&&bmp.close();
+  const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',.92));
+  return new File([blob],'scan.jpg',{type:'image/jpeg'});
+}
+$('#foto').addEventListener('change',async e=>{
+  const f=e.target.files&&e.target.files[0];e.target.value='';if(!f)return;
+  show('<small>Leyendo el código…</small>');
+  let r;try{r=reader()}catch(err){fail('No cargó el lector de códigos. Revisá la conexión y recargá la página.');return}
+  for(const [max,rot] of [[1600,0],[1600,1],[2600,0]]){
+    try{const img=await prep(f,max,rot);const res=await r.scanFileV2(img,false);add(res.decodedText,step());return}catch(err){}
+  }
+  fail('No encontré un código en la foto. Acercate, que se vea nítido y con buena luz, o escribilo a mano.');
+});
+
+// live scan
+async function stopLive(){try{await live.stop();live.clear()}catch(e){}live=null;$('#live').hidden=true;$('#vivo').textContent='Escaneo en vivo'}
+$('#vivo').onclick=async()=>{
+  if(live){await stopLive();return}
+  if(!window.Html5Qrcode){fail('No cargó el lector de códigos. Recargá la página.');return}
+  $('#live').hidden=false;
+  try{
+    const F=window.Html5QrcodeSupportedFormats||{},fm=['QR_CODE','EAN_13','EAN_8','UPC_A','UPC_E','CODE_128','CODE_39','ITF','DATA_MATRIX'].map(k=>F[k]).filter(v=>v!==undefined);
+    live=new Html5Qrcode('live',{verbose:false,formatsToSupport:fm.length?fm:undefined,experimentalFeatures:{useBarCodeDetectorIfSupported:true}});
+    await live.start({facingMode:'environment'},{fps:12,videoConstraints:{facingMode:'environment',width:{ideal:1280},height:{ideal:720}},qrbox:(w,h)=>({width:Math.max(50,Math.floor(w*.85)),height:Math.max(50,Math.floor(Math.min(h*.6,w*.5)))})},txt=>{
+      // the same code counts again only after it has been out of view for a moment
+      const now=Date.now(),same=txt===lastCode&&now-lastAt<1200;lastCode=txt;lastAt=now;if(!same)add(txt,step());
+    },()=>{});
+    $('#vivo').textContent='Detener cámara';
+  }catch(err){
+    live=null;$('#live').hidden=true;
+    fail(window.claude?'Dentro de Claude la página no puede abrir la cámara en vivo. Usá “Sacar foto del código”: abre la cámara igual y lee el código de la foto.':'No se pudo abrir la cámara. Fijate de darle permiso a la página (el candado junto a la dirección) y que la dirección empiece con https.');
+  }
+};
+
+// excel
+const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+$('#xl').onclick=async()=>{
+  const all=sorted();if(!all.length){fail('La lista está vacía: escaneá algo primero.');return}
+  if(!window.XLSX){fail('No cargó el generador de Excel. Recargá la página o usá “Copiar tabla”.');return}
+  const rows=[['Código','Nombre','Cantidad'],...all.map(i=>[i.code,i.name||'',i.qty]),[],['Total','',{t:'n',v:all.reduce((s,i)=>s+i.qty,0),f:`SUM(C2:C${all.length+1})`}]];
+  const ws=XLSX.utils.aoa_to_sheet(rows);ws['!cols']=[{wch:24},{wch:30},{wch:10}];
+  const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Escaneos');
+  const data=new Uint8Array(XLSX.write(wb,{bookType:'xlsx',type:'array'})),name='escaneos-'+today()+'.xlsx';
+  if(dl){
+    try{await dl.save({filename:name,data});show('<small>Excel listo: '+esc(name)+'</small>','ok')}
+    catch(err){const c=err&&err.code;
+      if(c==='declined')show('<small>Descarga cancelada.</small>');
+      else if(c==='rate_limited')fail('Ya hay una descarga esperando confirmación.');
+      else if(c==='host_unavailable')fail('Esta app no puede guardar archivos. Abrí la página en el navegador o usá “Copiar tabla”.');
+      else fail('No se pudo descargar acá. Usá “Copiar tabla” y pegalo en Excel.');}
+    return;
+  }
+  try{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data]));a.download=name;document.body.appendChild(a);a.click();a.remove()}
+  catch(e){fail('No se pudo descargar. Usá “Copiar tabla”.')}
+};
+$('#copy').onclick=async()=>{
+  const all=sorted();if(!all.length){fail('La lista está vacía.');return}
+  const t=['Código\tNombre\tCantidad',...all.map(i=>[i.code,(i.name||'').replace(/\s+/g,' '),i.qty].join('\t'))].join('\n');
+  try{await navigator.clipboard.writeText(t);$('#copybox').hidden=true;show('<small>Tabla copiada. Pegala en Excel o Google Sheets.</small>','ok')}
+  catch(e){$('#tsv').value=t;$('#copybox').hidden=false;$('#tsv').focus();$('#tsv').select()}
+};
+
+render();
+status(items.size?'Guardado en este dispositivo':'Guardando en este dispositivo');
+
+use('downloads').then(d=>{dl=d});
+use('db').then(d=>{
+  if(!d){status('Guardado en este dispositivo');return}
+  db=d;
+  const tm=setTimeout(()=>status('Sin conexión con la nube; guardado en este dispositivo'),10000);
+  d.collection('items').onSnapshot(s=>{
+    clearTimeout(tm);
+    const cached=!!(s.metadata&&s.metadata.fromCache);
+    if(cached&&!s.docs.length)return;
+    const fresh=new Map();
+    s.docs.forEach(x=>{const v=x.data();if(v&&typeof v.code==='string')fresh.set(v.code,{code:v.code,name:String(v.name||''),qty:Math.max(1,Number(v.qty)||1),t:Number(v.t)||0})});
+    if(!synced&&!cached){synced=true;if(!fresh.size&&items.size){items.forEach((_,k)=>push(k));status('Guardado en tu cuenta');return}}
+    busy.forEach((_,k)=>{if(items.has(k))fresh.set(k,items.get(k));else fresh.delete(k)});
+    items=fresh;saveLocal();render();status('Guardado en tu cuenta (lo ves desde cualquier dispositivo)');
+  },()=>{clearTimeout(tm);status('Sin conexión con la nube; guardado en este dispositivo')});
+});
+}
+</script>
+</body>
+</html>
