@@ -6,6 +6,13 @@
 <title>Escáner de códigos</title>
 <meta name="claude:search" content="Escáner de códigos de barras y QR con la cámara del celular, que también lee códigos escritos en números y letras cuando no hay barras. Cada código va a una lista y, si se repite, se suman las cantidades. Se pueden tener varias listas guardadas, ponerle nombre a cada código y descargar todo como planilla de Excel. Parecido a un contador de inventario o stock.">
 <meta name="theme-color" content="#0b4f8a">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Escáner">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,600&display=swap" rel="stylesheet">
@@ -27,7 +34,7 @@ input,select{font-size:16px;min-height:44px;border:1px solid var(--line);border-
 <body>
 
 <style>
-.hero{background:var(--blue);color:#fff;padding:20px 0 24px}
+.hero{background:var(--blue);color:#fff;padding:calc(20px + env(safe-area-inset-top)) 0 24px}
 .hero h1{font-size:clamp(32px,8vw,46px);line-height:1.05;font-weight:600;margin:0 0 6px}
 .hero p{margin:0 0 14px;color:#d7e4f2;max-width:34em}
 .bars{display:block;width:100%;height:clamp(56px,13vw,96px);margin:0 0 16px}
@@ -51,6 +58,8 @@ input,select{font-size:16px;min-height:44px;border:1px solid var(--line);border-
 .last.bad{background:#c1121f40}
 .last.ok{animation:pop .5s}
 @keyframes pop{from{background:#ffffff55}}
+#inst{width:100%;margin-top:12px;background:#fff;color:#0b4f8a;border:0;font-weight:600;min-height:52px}
+.ioshint{margin:12px 0 0;font-size:14px;color:#d7e4f2}
 .ocr{margin-top:14px;background:#fff;color:#10131a;border-radius:12px;padding:14px}
 .ocr p{margin:0 0 8px;color:#3c4350;font-size:15px}
 .ocr img{display:block;max-width:100%;max-height:120px;border-radius:8px;margin:0 0 10px;border:1px solid #e3e6ec}
@@ -84,6 +93,8 @@ input,select{font-size:16px;min-height:44px;border:1px solid var(--line);border-
       <div class="row" id="ocrrow"><input id="ocrval" autocomplete="off" autocapitalize="characters" aria-label="Código leído"><button type="button" class="ok" id="ocrok">Agregar</button><button type="button" class="no" id="ocrno">Cancelar</button></div>
     </div>
     <div id="last" class="last" aria-live="polite"><small>Todavía no escaneaste nada. Tocá “Escaneo en vivo” o “Sacar foto del código”.</small></div>
+    <button type="button" id="inst" hidden>Instalar como app en el celular</button>
+    <p class="ioshint" id="ioshint" hidden>Para instalarla en iPhone: tocá Compartir (el cuadrado con la flecha) y después “Agregar a inicio”.</p>
   </div>
 </header>
 
@@ -516,6 +527,19 @@ $('#copy').onclick=async()=>{
 
 render();
 status('Guardado en este celular (en este navegador)');
+
+// ---------- installable app ----------
+{
+  const standalone=matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+  const framed=(()=>{try{return window.top!==window}catch(e){return true}})();
+  if(!framed&&'serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
+  let deferred=null;
+  window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferred=e;if(!standalone&&!framed)$('#inst').hidden=false});
+  window.addEventListener('appinstalled',()=>{$('#inst').hidden=true;show('<small>App instalada. Buscala en tu pantalla de inicio como “Escáner”.</small>','ok')});
+  $('#inst').onclick=async()=>{if(!deferred)return;deferred.prompt();try{await deferred.userChoice}catch(e){}deferred=null;$('#inst').hidden=true};
+  const ios=/iphone|ipad|ipod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+  if(ios&&!standalone&&!framed)$('#ioshint').hidden=false;
+}
 
 // ---------- cloud (only inside Claude) ----------
 use('downloads').then(d=>{dl=d});
