@@ -48,7 +48,23 @@ input,select{font-size:16px;min-height:44px;border:1px solid var(--line);border-
 .scan label{background:var(--red);color:#fff;border:0}
 .scan button{background:transparent;color:#fff;border:2px solid #fff6}
 .scan input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
-#live{margin-top:14px;border-radius:12px;overflow:hidden;background:#000}
+#camwrap{position:relative;margin-top:14px}
+#live{position:relative;z-index:0;border-radius:12px;overflow:hidden;background:#000}
+.hud{position:absolute;left:8px;right:8px;bottom:8px;z-index:5;border-radius:12px;padding:10px 12px;display:grid;gap:8px;background:#1d6f42;color:#fff;box-shadow:0 4px 18px #0006;animation:hudin .25s}
+.hud.rep{background:#ffd54a;color:#10131a}
+.hud.ask{background:#fff;color:#10131a}
+.hud.gone{background:#2b313c}
+@keyframes hudin{from{transform:translateY(10px);opacity:.3}}
+.hud .hc{display:flex;align-items:center;gap:12px}
+.hud .hc>b{font-size:28px;line-height:1;flex:none}
+#hcode{font-size:24px;font-weight:600;overflow-wrap:anywhere;display:block;line-height:1.15}
+.hud small{display:block;font-size:14px;opacity:.9}
+.hud .hb{display:flex;gap:8px}
+.hud .hb button{flex:1;font-weight:600}
+#hundo{background:#ffffff26;color:inherit;border:1px solid currentColor}
+#hyes{background:#c1121f;color:#fff;border:0}
+#hno{background:#e9edf3;color:#10131a;border:0}
+.camctl #confm[aria-pressed=true]{background:#fff;color:#0b4f8a;border-color:#fff}
 #live video{width:100%!important;display:block}
 .camctl{display:flex;gap:10px;align-items:center;margin-top:10px;flex-wrap:wrap}
 .camctl button{flex:none;background:transparent;color:#fff;border:2px solid #fff6;font-weight:600}
@@ -89,9 +105,17 @@ input,select{font-size:16px;min-height:44px;border:1px solid var(--line);border-
       <label for="foto"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>Sacar foto del código<input id="foto" type="file" accept="image/*" capture="environment"></label>
       <button id="vivo" type="button">Escaneo en vivo</button>
     </div>
-    <div id="live" hidden></div>
+    <div id="camwrap" hidden>
+      <div id="live"></div>
+      <div id="hud" class="hud" hidden aria-live="assertive">
+        <div class="hc"><b id="hplus"></b><div><span id="hcode"></span><small id="hinfo"></small></div></div>
+        <div class="hb" id="hundow"><button type="button" id="hundo">Quitar este escaneo</button></div>
+        <div class="hb" id="hask"><button type="button" id="hyes">Sumar</button><button type="button" id="hno">Descartar</button></div>
+      </div>
+    </div>
     <div class="camctl" id="camctl" hidden>
       <button type="button" id="torch" aria-pressed="false" hidden><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" style="vertical-align:-3px;margin-right:6px"><path d="M8 2h8v5l-2 3v12h-4V10L8 7z"/></svg>Linterna</button>
+      <button type="button" id="confm" aria-pressed="false">Confirmar cada código</button>
       <label id="zoomw" hidden>Zoom<input type="range" id="zoom" aria-label="Zoom de la cámara"><span id="zoomv">1×</span></label>
     </div>
     <button type="button" id="readtxt" hidden>Leer código escrito (sin barras)</button>
@@ -180,6 +204,7 @@ footer p{margin:0 0 8px}
   <ul id="list"></ul>
   <p class="empty" id="empty"></p>
   <footer>
+    <p>Al leer un código en vivo, aparece encima de la cámara con su total; si te equivocaste, tocá “Quitar este escaneo”. Si se lee el mismo código dos veces seguidas, el aviso se pone amarillo. Con “Confirmar cada código”, nada se suma hasta que toques “Sumar”.</p>
     <p>Códigos de barras: apuntá con el código derecho y nítido. Si está oscuro usá la linterna; si está lejos o es chico, usá el zoom en lugar de acercarte demasiado (muy cerca la cámara no enfoca). En vivo, un código que queda frente a la cámara cuenta una sola vez: para sumarlo de nuevo, sacalo de cuadro un segundo y volvé a apuntar.</p>
     <p>Códigos escritos: centrá el código en el recuadro, bien derecho y nítido, y tocá “Leer código escrito”. Revisá lo que leyó antes de agregarlo. La primera vez tarda unos segundos en preparar el lector.</p>
   </footer>
@@ -258,6 +283,7 @@ function add(code,n,upper){
   commit([[k,p?{...p,qty:p.qty+n,t:Date.now()}:{list:l.id,code,name:'',qty:n,t:Date.now()}]],ensureList());
   const it=items.get(k);beep();
   show(`<b>+${n}</b><div><span class="lc">${esc(code)}</span><small>${it.name?esc(it.name)+' · ':''}Total: ${it.qty} · ${esc(curList().name)}</small></div>`,'ok');
+  return {k,code,n,qty:it.qty,name:it.name};
 }
 
 // ---------- render ----------
@@ -385,7 +411,43 @@ $('#foto').addEventListener('change',async e=>{
 
 // ---------- live ----------
 // both readers report here; the same code counts again only after it has been out of view for a moment
-function onLiveCode(txt){if(ocrOpen||!live)return;const now=Date.now(),same=txt===lastCode&&now-lastAt<1200;lastCode=txt;lastAt=now;if(!same)add(txt,step())}
+function onLiveCode(txt){
+  if(ocrOpen||!live||pending!==null)return;
+  const now=Date.now(),same=txt===lastCode&&now-lastAt<1200;lastCode=txt;lastAt=now;if(same)return;
+  if(confirmMode){
+    pending=norm(txt);beep();const it=items.get(K(curList().id,pending));
+    hud('ask',pending,it?`Ya hay ${it.qty} en la lista${it.name?' · '+it.name:''}. ¿Sumar ${step()}?`:`Código nuevo. ¿Sumar ${step()}?`,'?');return;
+  }
+  liveAdd(txt);
+}
+// the code just read, shown over the camera
+let hudT=null,pending=null,confirmMode=false,lastAdd={code:'',at:0},hudScan=null;
+try{confirmMode=localStorage.getItem('escaner-confirm')==='1'}catch(e){}
+$('#confm').setAttribute('aria-pressed',String(confirmMode));
+function hud(state,code,info,plus){
+  const h=$('#hud');h.className='hud';void h.offsetWidth;h.className='hud '+state;h.hidden=false;
+  $('#hplus').textContent=plus||'';$('#hcode').textContent=code;$('#hinfo').textContent=info||'';
+  $('#hundow').hidden=!(state==='ok'||state==='rep');$('#hask').hidden=state!=='ask';
+  clearTimeout(hudT);if(state!=='ask')hudT=setTimeout(()=>{h.hidden=true},state==='rep'?6000:state==='gone'?2000:4000);
+}
+function liveAdd(txt){
+  const r=add(txt,step());if(!r)return;
+  const again=r.code===lastAdd.code&&Date.now()-lastAdd.at<6000;lastAdd={code:r.code,at:Date.now()};hudScan=r;
+  hud(again?'rep':'ok',r.code,(again?'¡Mismo código otra vez! ':'')+'Total: '+r.qty+(r.name?' · '+r.name:''),'+'+r.n);
+}
+$('#hundo').onclick=()=>{
+  const r=hudScan;if(!r)return;hudScan=null;lastAdd={code:'',at:0};
+  const p=items.get(r.k);let left=0;if(p){left=p.qty-r.n;commit([[r.k,left>0?{...p,qty:left}:null]])}
+  hud('gone',r.code,left>0?'Quitado. Total: '+left:'Quitado de la lista','−'+r.n);show('<small>Quitado: '+esc(r.code)+'</small>');
+};
+$('#hyes').onclick=()=>{const c=pending;pending=null;if(c){lastCode=c;lastAt=Date.now();liveAdd(c)}};
+$('#hno').onclick=()=>{const c=pending;pending=null;lastCode=c||'';lastAt=Date.now();hud('gone',c||'','Descartado, no se sumó','')};
+$('#confm').onclick=()=>{
+  confirmMode=!confirmMode;$('#confm').setAttribute('aria-pressed',String(confirmMode));
+  try{localStorage.setItem('escaner-confirm',confirmMode?'1':'0')}catch(e){}
+  if(!confirmMode&&pending!==null){pending=null;$('#hud').hidden=true}
+  show(confirmMode?'<small>Cada código se va a sumar solo cuando toques “Sumar”.</small>':'<small>Los códigos se suman apenas se leen.</small>');
+};
 let zxTimer=null,zxBusy=false;
 function startZx(){
   stopZx();if(!window.ZXingWASM)return;zx();
@@ -399,7 +461,7 @@ function startZx(){
   },300);
 }
 function stopZx(){clearInterval(zxTimer);zxTimer=null}
-async function stopLive(){stopZx();try{await live.stop();live.clear()}catch(e){}live=null;$('#live').hidden=true;$('#readtxt').hidden=true;$('#camctl').hidden=true;$('#vivo').textContent='Escaneo en vivo'}
+async function stopLive(){stopZx();try{await live.stop();live.clear()}catch(e){}live=null;pending=null;clearTimeout(hudT);$('#hud').hidden=true;$('#camwrap').hidden=true;$('#readtxt').hidden=true;$('#camctl').hidden=true;$('#vivo').textContent='Escaneo en vivo'}
 // torch and zoom, shown only when this phone's camera offers them
 let torchF=null,zoomF=null;
 function camControls(){
@@ -409,7 +471,7 @@ function camControls(){
     try{const t=caps.torchFeature();if(t.isSupported()){torchF=t;$('#torch').hidden=false}}catch(e){}
     try{const z=caps.zoomFeature();if(z.isSupported()&&z.max()>z.min()){zoomF=z;const r=$('#zoom');r.min=z.min();r.max=z.max();r.step=z.step()||0.1;r.value=z.value()||z.min();$('#zoomv').textContent=(+r.value).toFixed(1).replace('.0','')+'×';$('#zoomw').hidden=false}}catch(e){}
   }
-  $('#camctl').hidden=!torchF&&!zoomF;
+  $('#camctl').hidden=false;
 }
 $('#torch').onclick=async()=>{
   if(!torchF)return;const on=$('#torch').getAttribute('aria-pressed')!=='true';
@@ -419,7 +481,7 @@ $('#zoom').addEventListener('input',e=>{const v=+e.target.value;$('#zoomv').text
 $('#vivo').onclick=async()=>{
   if(live){await stopLive();return}
   if(!window.Html5Qrcode){fail('No cargó el lector de códigos. Recargá la página.');return}
-  closeOcr();$('#live').hidden=false;
+  closeOcr();$('#camwrap').hidden=false;
   try{
     // every barcode type the reader knows (EAN, UPC, Code 128/39/93, ITF, Codabar, GS1 DataBar, QR, Data Matrix, PDF417, Aztec…)
     live=new Html5Qrcode('live',{verbose:false,experimentalFeatures:{useBarCodeDetectorIfSupported:true}});
@@ -427,7 +489,7 @@ $('#vivo').onclick=async()=>{
 onLiveCode(txt)},()=>{});
     $('#vivo').textContent='Detener cámara';$('#readtxt').hidden=false;camControls();startZx();
   }catch(err){
-    live=null;$('#live').hidden=true;
+    live=null;$('#camwrap').hidden=true;
     fail(window.claude?'Dentro de Claude la página no puede abrir la cámara en vivo. Usá “Sacar foto del código”: abre la cámara igual y lee el código de la foto.':'No se pudo abrir la cámara. Fijate de darle permiso a la página (el candado junto a la dirección) y que la dirección empiece con https.');
   }
 };
