@@ -64,6 +64,11 @@ input,select{font-size:16px;min-height:44px;border:1px solid var(--line);border-
 #hundo{background:#ffffff26;color:inherit;border:1px solid currentColor}
 #hyes{background:#c1121f;color:#fff;border:0}
 #hno{background:#e9edf3;color:#10131a;border:0}
+#hfix{background:#0b4f8a;color:#fff;border:0}
+.tbadge{position:absolute;top:8px;left:8px;z-index:5;background:#10131acc;color:#fff;font-size:13px;padding:4px 10px 4px 22px;border-radius:999px;pointer-events:none}
+.tbadge::before{content:'';position:absolute;left:9px;top:50%;width:7px;height:7px;margin-top:-3.5px;border-radius:50%;background:#ffd54a;animation:blink 1s infinite}
+@keyframes blink{50%{opacity:.2}}
+.camctl #txtm[aria-pressed=true]{background:#ffd54a;color:#10131a;border-color:#ffd54a}
 .camctl #confm[aria-pressed=true]{background:#fff;color:#0b4f8a;border-color:#fff}
 #live video{width:100%!important;display:block}
 .camctl{display:flex;gap:10px;align-items:center;margin-top:10px;flex-wrap:wrap}
@@ -107,14 +112,16 @@ input,select{font-size:16px;min-height:44px;border:1px solid var(--line);border-
     </div>
     <div id="camwrap" hidden>
       <div id="live"></div>
+      <div id="tbadge" class="tbadge" hidden>Leyendo texto…</div>
       <div id="hud" class="hud" hidden aria-live="assertive">
         <div class="hc"><b id="hplus"></b><div><span id="hcode"></span><small id="hinfo"></small></div></div>
         <div class="hb" id="hundow"><button type="button" id="hundo">Quitar este escaneo</button></div>
-        <div class="hb" id="hask"><button type="button" id="hyes">Sumar</button><button type="button" id="hno">Descartar</button></div>
+        <div class="hb" id="hask"><button type="button" id="hyes">Sumar</button><button type="button" id="hfix" hidden>Corregir</button><button type="button" id="hno">Descartar</button></div>
       </div>
     </div>
     <div class="camctl" id="camctl" hidden>
       <button type="button" id="torch" aria-pressed="false" hidden><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" style="vertical-align:-3px;margin-right:6px"><path d="M8 2h8v5l-2 3v12h-4V10L8 7z"/></svg>Linterna</button>
+      <button type="button" id="txtm" aria-pressed="false">Leer texto automáticamente</button>
       <button type="button" id="confm" aria-pressed="false">Confirmar cada código</button>
       <label id="zoomw" hidden>Zoom<input type="range" id="zoom" aria-label="Zoom de la cámara"><span id="zoomv">1×</span></label>
     </div>
@@ -206,6 +213,7 @@ footer p{margin:0 0 8px}
   <footer>
     <p>Al leer un código en vivo, aparece encima de la cámara con su total; si te equivocaste, tocá “Quitar este escaneo”. Si se lee el mismo código dos veces seguidas, el aviso se pone amarillo. Con “Confirmar cada código”, nada se suma hasta que toques “Sumar”.</p>
     <p>Códigos de barras: apuntá con el código derecho y nítido. Si está oscuro usá la linterna; si está lejos o es chico, usá el zoom en lugar de acercarte demasiado (muy cerca la cámara no enfoca). En vivo, un código que queda frente a la cámara cuenta una sola vez: para sumarlo de nuevo, sacalo de cuadro un segundo y volvé a apuntar.</p>
+    <p>Etiquetas con el código de barras borroso o mal impreso: activá “Leer texto automáticamente” y apuntá al código escrito grande. Lo lee varias veces, y cuando está seguro te lo muestra para que toques “Sumar” o “Corregir”.</p>
     <p>Códigos escritos: centrá el código en el recuadro, bien derecho y nítido, y tocá “Leer código escrito”. Revisá lo que leyó antes de agregarlo. La primera vez tarda unos segundos en preparar el lector.</p>
   </footer>
   <div id="filereader" style="position:absolute;left:-9999px;width:300px;height:10px;overflow:hidden" aria-hidden="true"></div>
@@ -421,13 +429,13 @@ function onLiveCode(txt){
   liveAdd(txt);
 }
 // the code just read, shown over the camera
-let hudT=null,pending=null,confirmMode=false,lastAdd={code:'',at:0},hudScan=null;
+let pendingText=false,hudT=null,pending=null,confirmMode=false,lastAdd={code:'',at:0},hudScan=null;
 try{confirmMode=localStorage.getItem('escaner-confirm')==='1'}catch(e){}
 $('#confm').setAttribute('aria-pressed',String(confirmMode));
 function hud(state,code,info,plus){
   const h=$('#hud');h.className='hud';void h.offsetWidth;h.className='hud '+state;h.hidden=false;
   $('#hplus').textContent=plus||'';$('#hcode').textContent=code;$('#hinfo').textContent=info||'';
-  $('#hundow').hidden=!(state==='ok'||state==='rep');$('#hask').hidden=state!=='ask';
+  $('#hundow').hidden=!(state==='ok'||state==='rep');$('#hask').hidden=state!=='ask';$('#hfix').hidden=!(state==='ask'&&pendingText);
   clearTimeout(hudT);if(state!=='ask')hudT=setTimeout(()=>{h.hidden=true},state==='rep'?6000:state==='gone'?2000:4000);
 }
 function liveAdd(txt){
@@ -440,8 +448,8 @@ $('#hundo').onclick=()=>{
   const p=items.get(r.k);let left=0;if(p){left=p.qty-r.n;commit([[r.k,left>0?{...p,qty:left}:null]])}
   hud('gone',r.code,left>0?'Quitado. Total: '+left:'Quitado de la lista','−'+r.n);show('<small>Quitado: '+esc(r.code)+'</small>');
 };
-$('#hyes').onclick=()=>{const c=pending;pending=null;if(c){lastCode=c;lastAt=Date.now();liveAdd(c)}};
-$('#hno').onclick=()=>{const c=pending;pending=null;lastCode=c||'';lastAt=Date.now();hud('gone',c||'','Descartado, no se sumó','')};
+$('#hyes').onclick=()=>{const c=pending;pending=null;if(pendingText)markRecent(txtCands);pendingText=false;if(c){lastCode=c;lastAt=Date.now();liveAdd(c)}};
+$('#hno').onclick=()=>{const c=pending,wasText=pendingText;pending=null;pendingText=false;if(wasText)markRecent(txtCands);lastCode=c||'';lastAt=Date.now();hud('gone',c||'','Descartado, no se sumó','')};
 $('#confm').onclick=()=>{
   confirmMode=!confirmMode;$('#confm').setAttribute('aria-pressed',String(confirmMode));
   try{localStorage.setItem('escaner-confirm',confirmMode?'1':'0')}catch(e){}
@@ -461,7 +469,7 @@ function startZx(){
   },300);
 }
 function stopZx(){clearInterval(zxTimer);zxTimer=null}
-async function stopLive(){stopZx();try{await live.stop();live.clear()}catch(e){}live=null;pending=null;clearTimeout(hudT);$('#hud').hidden=true;$('#camwrap').hidden=true;$('#readtxt').hidden=true;$('#camctl').hidden=true;$('#vivo').textContent='Escaneo en vivo'}
+async function stopLive(){stopZx();stopTxt();try{await live.stop();live.clear()}catch(e){}live=null;pending=null;clearTimeout(hudT);$('#hud').hidden=true;$('#camwrap').hidden=true;$('#readtxt').hidden=true;$('#camctl').hidden=true;$('#vivo').textContent='Escaneo en vivo'}
 // torch and zoom, shown only when this phone's camera offers them
 let torchF=null,zoomF=null;
 function camControls(){
@@ -487,7 +495,7 @@ $('#vivo').onclick=async()=>{
     live=new Html5Qrcode('live',{verbose:false,experimentalFeatures:{useBarCodeDetectorIfSupported:true}});
     await live.start({facingMode:'environment'},{fps:12,videoConstraints:{facingMode:'environment',width:{ideal:1280},height:{ideal:720},advanced:[{focusMode:'continuous'}]},qrbox:(w,h)=>({width:Math.max(50,Math.floor(w*.94)),height:Math.max(50,Math.floor(Math.min(h*.8,w*.8)))})},txt=>{
 onLiveCode(txt)},()=>{});
-    $('#vivo').textContent='Detener cámara';$('#readtxt').hidden=false;camControls();startZx();
+    $('#vivo').textContent='Detener cámara';$('#readtxt').hidden=false;camControls();startZx();if(txtMode)startTxt();
   }catch(err){
     live=null;$('#camwrap').hidden=true;
     fail(window.claude?'Dentro de Claude la página no puede abrir la cámara en vivo. Usá “Sacar foto del código”: abre la cámara igual y lee el código de la foto.':'No se pudo abrir la cámara. Fijate de darle permiso a la página (el candado junto a la dirección) y que la dirección empiece con https.');
@@ -503,11 +511,13 @@ $('#readtxt').onclick=async()=>{
 
 // ---------- text recognition (OCR) ----------
 let ocrP=null;
+// [longest side, page layout mode, local threshold]: several different looks at the same image, then vote
+const OCR_PASSES=[[700,'11',1],[1000,'11',1],[1000,'6',0],[500,'3',1]];
 function loadScript(src){return new Promise((res,rej)=>{const s=document.createElement('script');s.src=src;s.onload=res;s.onerror=rej;document.head.appendChild(s)})}
 function ocrWorker(){
   return ocrP||(ocrP=(async()=>{
     if(!window.Tesseract)await loadScript(OCR_SRC);
-    return await Tesseract.createWorker('eng',1,{logger:m=>{if(ocrOpen&&m&&typeof m.progress==='number'&&/load|init/i.test(m.status||''))$('#ocrmsg').textContent='Preparando el lector de texto (solo la primera vez)… '+Math.round(m.progress*100)+'%'}});
+    return await Tesseract.createWorker('eng',1,{logger:m=>{if(m&&typeof m.progress==='number'&&/load|init/i.test(m.status||'')){const t='Preparando el lector de texto (solo la primera vez)… '+Math.round(m.progress*100)+'%';if(ocrOpen)$('#ocrmsg').textContent=t;if(txtMode)$('#tbadge').textContent=t}}});
   })().catch(e=>{ocrP=null;throw e}));
 }
 function binarize(src,max,local){
@@ -534,7 +544,7 @@ function binarize(src,max,local){
   for(let i=0;i<n;i++)p[i*4]=p[i*4+1]=p[i*4+2]=out[i];
   x.putImageData(d,0,0);return c;
 }
-function candidates(results){
+function candidates(results,withScores){
   const m=new Map();
   results.forEach(r=>((r&&r.data&&r.data.blocks)||[]).forEach(b=>(b.paragraphs||[]).forEach(p=>(p.lines||[]).forEach(l=>{
     if(!l||l.confidence<35)return;
@@ -565,21 +575,32 @@ function candidates(results){
   // a short reading inside a longer one is usually the same code read in part: favour the longer one
   const fin=new Map(out);
   out.forEach((sc,v)=>{const longer=[...out.keys()].filter(u=>u.length>=v.length+2&&u.includes(v));if(longer.length){longer.forEach(u=>fin.set(u,fin.get(u)+sc*.8/longer.length));fin.set(v,fin.get(v)*.3)}});
-  return [...fin.entries()].sort((a,b)=>b[1]-a[1]).slice(0,6).map(e=>e[0]);
+  const top=[...fin.entries()].sort((a,b)=>b[1]-a[1]).slice(0,6);
+  return withScores?top:top.map(e=>e[0]);
 }
-function closeOcr(){ocrOpen=false;$('#ocr').hidden=true;if(live)try{live.resume()}catch(e){}}
-async function readText(src){
-  ocrOpen=true;
+function closeOcr(){markRecent([...txtCands,norm($('#ocrval').value,true)]);ocrOpen=false;$('#ocr').hidden=true;if(live)try{live.resume()}catch(e){}}
+function setThumb(src){
   const thumb=document.createElement('canvas'),ts=Math.min(1,480/Math.max(src.width,src.height));thumb.width=Math.round(src.width*ts);thumb.height=Math.round(src.height*ts);
   thumb.getContext('2d').drawImage(src,0,0,thumb.width,thumb.height);
   $('#ocrimg').src=thumb.toDataURL('image/jpeg',.8);
+}
+function showChoices(c){
+  $('#chips').innerHTML='';
+  $('#ocrmsg').textContent=c.length>1?'Elegí el código correcto y revisalo antes de agregar:':'Revisá que esté bien antes de agregar:';
+  c.forEach((v,i)=>{const b=document.createElement('button');b.type='button';b.textContent=v;if(!i)b.className='on';b.onclick=()=>{[...$('#chips').children].forEach(x=>x.className='');b.className='on';$('#ocrval').value=v};$('#chips').appendChild(b)});
+  $('#ocrval').value=c[0];$('#ocrrow').hidden=false;
+}
+async function readText(src){
+  ocrOpen=true;
+  while(txtBusy)await new Promise(r=>setTimeout(r,50));
+  setThumb(src);
   $('#ocr').hidden=false;$('#chips').innerHTML='';$('#ocrrow').hidden=true;$('#ocrmsg').textContent='Leyendo el código escrito…';
   $('#ocr').scrollIntoView({block:'nearest',behavior:'smooth'});
   let res=[];
   try{
     const w=await ocrWorker();if(!ocrOpen)return;
     $('#ocrmsg').textContent='Leyendo el código escrito…';
-    for(const [max,psm,loc] of [[1000,'6',0],[1000,'11',1],[1400,'11',0],[1400,'11',1]]){
+    for(const [max,psm,loc] of OCR_PASSES){
       await w.setParameters({tessedit_pageseg_mode:psm});
       res.push(await w.recognize(binarize(src,max,loc),{},{blocks:true}));
       if(!ocrOpen)return;
@@ -591,11 +612,70 @@ async function readText(src){
   }
   const c=candidates(res);
   if(!c.length){$('#ocrmsg').textContent='No pude leer un código. Acercate, que el código quede derecho, nítido y con buena luz, y probá de nuevo. O escribilo:';$('#ocrval').value='';$('#ocrrow').hidden=false;show('<small>No encontré ningún código en la imagen.</small>','bad');return}
-  $('#ocrmsg').textContent=c.length>1?'Elegí el código correcto y revisalo antes de agregar:':'Revisá que esté bien antes de agregar:';
-  c.forEach((v,i)=>{const b=document.createElement('button');b.type='button';b.textContent=v;if(!i)b.className='on';b.onclick=()=>{[...$('#chips').children].forEach(x=>x.className='');b.className='on';$('#ocrval').value=v};$('#chips').appendChild(b)});
-  $('#ocrval').value=c[0];$('#ocrrow').hidden=false;
+  showChoices(c);
   show('<small>Revisá el código leído y tocá “Agregar”.</small>');
 }
+
+// ---------- live text mode: reads the printed code frame after frame and votes ----------
+let txtMode=false,txtBusy=false,txtTimer=null,txtVotes=[],txtPass=0,txtCands=[],txtFrame=null;
+const txtRecent=new Map(); // readings of the label in view that were already handled
+const markRecent=a=>{const t=Date.now();a.forEach(k=>k&&txtRecent.set(k,t))};
+try{txtMode=localStorage.getItem('escaner-txt')==='1'}catch(e){}
+$('#txtm').setAttribute('aria-pressed',String(txtMode));
+function stopTxt(){clearTimeout(txtTimer);txtTimer=null;$('#tbadge').hidden=true}
+function startTxt(){stopTxt();txtVotes=[];$('#tbadge').textContent='Leyendo texto…';$('#tbadge').hidden=false;txtTimer=setTimeout(txtLoop,300)}
+async function txtLoop(){
+  if(!txtMode||!live)return;
+  const v=document.querySelector('#live video');
+  if(ocrOpen||pending!==null||txtBusy||!v||!v.videoWidth){txtTimer=setTimeout(txtLoop,400);return}
+  txtBusy=true;
+  try{
+    const w=await ocrWorker();
+    if(!txtMode||!live||ocrOpen||pending!==null)return;
+    $('#tbadge').textContent='Leyendo texto…';
+    const W=v.videoWidth,H=v.videoHeight,cw=Math.round(W*.9),ch=Math.round(Math.min(H*.45,W*.45));
+    const c=document.createElement('canvas');c.width=cw;c.height=ch;c.getContext('2d').drawImage(v,(W-cw)/2,(H-ch)/2,cw,ch,0,0,cw,ch);
+    const [max,psm,loc]=OCR_PASSES[txtPass++%OCR_PASSES.length];
+    await w.setParameters({tessedit_pageseg_mode:psm});
+    const r=await w.recognize(binarize(c,max,loc),{},{blocks:true});
+    if(!txtMode||!live||ocrOpen||pending!==null)return;
+    const now=Date.now(),cs=candidates([r],true);
+    // a label already handled that is still in view keeps being seen: don't ask again for it
+    cs.forEach(([k])=>{if(txtRecent.has(k))txtRecent.set(k,now)});
+    txtRecent.forEach((t,k)=>{if(now-t>5000)txtRecent.delete(k)});
+    txtVotes.push({at:now,cs});txtVotes=txtVotes.filter(x=>now-x.at<10000).slice(-8);
+    // bigger, clearer text weighs more (the product code is usually the largest print); codes with dots weigh less
+    const score=new Map(),seen=new Map();
+    txtVotes.forEach(x=>x.cs.forEach(([k,sc])=>{score.set(k,(score.get(k)||0)+sc*(k.includes('.')?.4:1));seen.set(k,(seen.get(k)||0)+1)}));
+    const ranked=[...score.entries()].filter(([k])=>!txtRecent.has(k)).sort((a,b)=>b[1]-a[1]);
+    if(ranked.length&&seen.get(ranked[0][0])>=2){
+      const code=ranked[0][0];
+      txtCands=ranked.slice(0,6).map(e=>e[0]);txtFrame=c;txtVotes=[];markRecent(txtCands);
+      pending=code;pendingText=true;beep();
+      const it=items.get(K(curList().id,code));
+      hud('ask',code,'Leído del texto, revisalo. '+(it?`Ya hay ${it.qty}. `:'Código nuevo. ')+`¿Sumar ${step()}?`,'Aa');
+    }
+  }catch(err){
+    txtMode=false;$('#txtm').setAttribute('aria-pressed','false');stopTxt();
+    fail(window.claude?'Dentro de Claude no se puede usar el lector de texto. Abrí la app desde tu dirección de GitHub.':'No se pudo cargar el lector de texto (¿sin internet?).');
+  }finally{
+    txtBusy=false;
+    if(txtMode&&live){clearTimeout(txtTimer);txtTimer=setTimeout(txtLoop,150)}
+  }
+}
+$('#txtm').onclick=()=>{
+  txtMode=!txtMode;$('#txtm').setAttribute('aria-pressed',String(txtMode));
+  try{localStorage.setItem('escaner-txt',txtMode?'1':'0')}catch(e){}
+  if(txtMode){if(live)startTxt();show('<small>Modo texto: poné el código escrito en el centro de la cámara, derecho y cerca. Cuando lo lea, te lo muestro para confirmar.</small>')}
+  else{stopTxt();if(pendingText){pending=null;pendingText=false;$('#hud').hidden=true}show('<small>Modo texto apagado.</small>')}
+};
+$('#hfix').onclick=()=>{
+  const c=pending;pending=null;pendingText=false;$('#hud').hidden=true;
+  ocrOpen=true;try{live.pause(true)}catch(e){}
+  if(txtFrame)setThumb(txtFrame);
+  $('#ocr').hidden=false;showChoices(txtCands.length?txtCands:[c]);$('#ocrval').value=c;
+  $('#ocr').scrollIntoView({block:'nearest',behavior:'smooth'});$('#ocrval').focus();
+};
 $('#ocrok').onclick=()=>{const v=$('#ocrval').value;if(!v.trim())return;closeOcr();add(v,step(),true)};
 $('#ocrno').onclick=()=>{closeOcr();show('<small>Cancelado.</small>')};
 $('#ocrval').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('#ocrok').click()}});
