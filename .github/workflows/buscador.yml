@@ -67,10 +67,10 @@ jobs:
           sleep 10
           echo '[' > buscador-test.json
           first=1
-          for c in BAH-0106DX JMS584118 316222009 7316572836088 VKBA3530 7790895000997 ZZQX99182; do
+          for c in BAH-0106DX JMS584118 316222009 7316572836088; do
             [ $first = 1 ] || echo ',' >> buscador-test.json; first=0
             curl -s --retry 3 --retry-all-errors --max-time 60 "$URL/?code=$c" >> buscador-test.json || echo '{"error":"sin respuesta"}' >> buscador-test.json
-            sleep 3
+            sleep 20
           done
           echo ']' >> buscador-test.json
           printf '{"url":"%s"}\n' "$URL" > buscador.json

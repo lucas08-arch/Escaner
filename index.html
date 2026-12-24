@@ -206,7 +206,10 @@ input,select{font-size:16px;min-height:44px;border:1px solid var(--line);border-
 #list{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
 #list li{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
 #list .c{font-weight:600;overflow-wrap:anywhere;display:block;font-size:15px}
-#list .nm{min-height:36px;font-size:16px;margin-top:4px;border-style:dashed}
+#list .nm{display:block;width:100%;height:38px;min-height:38px;font:16px/1.35 Literata,Georgia,serif;margin-top:4px;padding:7px 10px;border-style:dashed;resize:none;overflow:hidden}
+#list li>div:first-child{display:contents}
+#list .c{grid-column:1;grid-row:1}#list .q{grid-row:1}#list .x{grid-row:1}
+#list .nm,#list .go{grid-column:1/-1}
 #list .go{font-size:14px;color:var(--mute);margin-top:6px}
 #list .go a{color:var(--blue);font-weight:600;display:inline-block;padding:6px 2px}
 :root[data-theme=dark] #list .go a{color:#7fb3e6}
@@ -235,11 +238,12 @@ footer p{margin:0 0 8px}
   <div id="confirm" class="conf" hidden><span id="ctext">¿Seguro?</span><button type="button" class="y" id="yes">Sí, borrar</button><button type="button" id="no">Cancelar</button></div>
   <div id="copybox" hidden><p class="lbl">Seleccioná y copiá este texto; se pega directo en Excel:</p><textarea id="tsv" readonly></textarea></div>
   <p class="status" id="status">Guardando en este dispositivo…</p>
+  <p class="status" id="nstat" hidden></p>
   <input id="q" type="search" placeholder="Buscar código o nombre" aria-label="Buscar" style="margin-bottom:8px">
   <ul id="list"></ul>
   <p class="empty" id="empty"></p>
   <footer>
-    <p>Datos automáticos: cuando el buscador está activo, al escanear aparece debajo del código qué pieza es y en qué autos va (lo busca en Mercado Libre y lo resume una IA gratis). Si el código no tiene nombre, se lo pone solo. Tocá ese texto o “Ver datos” en la lista para ver todos los resultados con precios.</p>
+    <p>Datos automáticos: cuando el buscador está activo, al escanear aparece debajo del código qué pieza es y en qué autos va (lo busca en internet y lo resume una IA gratis). La descripción y los vehículos se escriben solos en el nombre, también en los códigos que ya tenías. Si escribís un nombre a mano, no te lo cambia; si lo borrás, lo vuelve a completar. Tocá ese texto o “Ver datos” en la lista para ver todos los resultados con precios.</p>
     <p>Para saber de qué auto es una pieza, tocá “Google” o “Mercado Libre” apenas la escaneás (o al lado de cada código en la lista): se abre la búsqueda en el navegador. En Mercado Libre los títulos suelen decir el vehículo.</p>
     <p>Al leer un código en vivo, aparece encima de la cámara con su total; si te equivocaste, tocá “Quitar este escaneo”. Si se lee el mismo código dos veces seguidas, el aviso se pone amarillo. Con “Confirmar cada código”, nada se suma hasta que toques “Sumar”.</p>
     <p>Códigos de barras: apuntá con el código derecho y nítido. Si está oscuro usá la linterna; si está lejos o es chico, usá el zoom en lugar de acercarte demasiado (muy cerca la cámara no enfoca). En vivo, un código que queda frente a la cámara cuenta una sola vez: para sumarlo de nuevo, sacalo de cuadro un segundo y volvé a apuntar.</p>
@@ -269,7 +273,7 @@ for(let i=0;x<392;i++){const b=w[i%w.length]*2.2;if(i%2===0)h+=`<rect x="${x}" y
 const K=(l,c)=>l+'|'+c;
 const hex=s=>[...new TextEncoder().encode(s)].map(b=>b.toString(16).padStart(2,'0')).join('');
 const itemPath=it=>'items/c'+hex(it.list==='main'?it.code:it.list+'|'+it.code).slice(0,400);
-const cleanItem=v=>v&&typeof v.code==='string'?{list:typeof v.list==='string'&&v.list?v.list:'main',code:v.code,name:String(v.name||''),qty:Math.max(1,Number(v.qty)||1),t:Number(v.t)||0}:null;
+const cleanItem=v=>v&&typeof v.code==='string'?{list:typeof v.list==='string'&&v.list?v.list:'main',code:v.code,name:String(v.name||''),qty:Math.max(1,Number(v.qty)||1),t:Number(v.t)||0,auto:!!v.auto}:null;
 try{
   const v2=JSON.parse(localStorage.getItem(LS)||'null');
   if(v2){(v2.lists||[]).forEach(l=>l&&l.id&&lists.set(l.id,{id:l.id,name:String(l.name||'Lista'),t:Number(l.t)||0}));(v2.items||[]).forEach(i=>{const c=cleanItem(i);if(c)items.set(K(c.list,c.code),c)})}
@@ -304,7 +308,7 @@ function commit(ic,lc,noUndo){
   (lc||[]).forEach(([id])=>pushList(id));
   if(!noUndo){undo.push(u);if(undo.length>100)undo.shift()}
   if(!allLists().some(l=>l.id===cur))cur=allLists()[0].id;
-  saveLocal();render();
+  saveLocal();render();kickNames();
 }
 const ensureList=()=>{const l=curList();return l.virtual?[[l.id,{id:l.id,name:l.name,t:Date.now()}]]:[]};
 
@@ -328,7 +332,7 @@ function add(code,n,upper){
 
 // ---------- look up a code on the web (opens the browser; pages can't open by themselves without a tap) ----------
 function searchUrls(code){
-  const k=K(curList().id,code),it=items.get(k),q=(code+' '+((it&&it.name)||'')).trim();
+  const k=K(curList().id,code),it=items.get(k),q=(code+' '+((it&&!it.auto&&it.name)||'')).trim();
   const slug=q.toLowerCase().replace(/\s+/g,'-').split('-').map(encodeURIComponent).join('-');
   return {g:'https://www.google.com/search?q='+encodeURIComponent(q+' repuesto aplicación vehículo'),ml:'https://listado.mercadolibre.com.ar/'+slug};
 }
@@ -339,23 +343,25 @@ let BUSCADOR=null,infoCache={};
 const infoReq=new Map();
 try{infoCache=JSON.parse(localStorage.getItem('escaner-info')||'{}')}catch(e){}
 fetch('buscador.json',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(j=>{
-  if(j&&typeof j.url==='string'&&/^https:\/\/[a-z0-9.-]+\.workers\.dev$/i.test(j.url)){BUSCADOR=j.url;render()}
+  if(j&&typeof j.url==='string'&&/^https:\/\/[a-z0-9.-]+\.workers\.dev$/i.test(j.url)){BUSCADOR=j.url;render();kickNames()}
 }).catch(()=>{});
 const infoKey=c=>String(c).toUpperCase();
-function lookup(code){
-  if(!BUSCADOR)return Promise.resolve(null);
-  const k=infoKey(code);
-  if(infoCache[k])return Promise.resolve(infoCache[k]);
+const DAY=864e5;
+const saveInfo=()=>{const keys=Object.keys(infoCache);if(keys.length>800)keys.sort((a,b)=>infoCache[a].at-infoCache[b].at).slice(0,keys.length-800).forEach(x=>delete infoCache[x]);
+  try{localStorage.setItem('escaner-info',JSON.stringify(infoCache))}catch(e){}};
+// what is already known: a full summary is kept for good, a bare list of results for an hour, "nothing found" for a week
+function known(code){const c=infoCache[infoKey(code)];if(!c)return null;const age=Date.now()-c.at;return c.none?(age<7*DAY?c:null):c.summary||age<36e5?c:null}
+// resolves to data, {none:true} when the web has nothing, or {blocked:true} when it is worth trying again later
+function lookup(code,force){
+  if(!BUSCADOR)return Promise.resolve({blocked:true,results:[]});
+  const k=infoKey(code),c=known(code);
+  if(c&&!(force&&c.none))return Promise.resolve(c);
   if(infoReq.has(k))return infoReq.get(k);
   const p=fetch(BUSCADOR+'/?code='+encodeURIComponent(code)).then(r=>r.ok?r.json():null).then(d=>{
-    if(d&&Array.isArray(d.results)&&d.results.length){
-      infoCache[k]={summary:d.summary||null,results:d.results.slice(0,8),sources:d.sources||[],at:Date.now()};
-      const keys=Object.keys(infoCache);if(keys.length>800)keys.sort((a,b)=>infoCache[a].at-infoCache[b].at).slice(0,keys.length-800).forEach(x=>delete infoCache[x]);
-      try{localStorage.setItem('escaner-info',JSON.stringify(infoCache))}catch(e){}
-      return infoCache[k];
-    }
-    return d&&Array.isArray(d.results)?{summary:null,results:[],sources:[]}:null;
-  }).catch(()=>null).finally(()=>infoReq.delete(k));
+    if(!d||!Array.isArray(d.results)||d.blocked)return {blocked:true,results:[]};
+    infoCache[k]=d.matched===false||!d.results.length?{none:true,results:[],at:Date.now()}:{summary:d.summary||null,results:d.results.slice(0,8),sources:d.sources||[],at:Date.now()};
+    saveInfo();return infoCache[k];
+  }).catch(()=>({blocked:true,results:[]})).finally(()=>infoReq.delete(k));
   infoReq.set(k,p);return p;
 }
 function infoLine(d){
@@ -363,15 +369,55 @@ function infoLine(d){
   if(s&&(s.pieza||(s.vehiculos||[]).length))return [[s.pieza,s.marca].filter(Boolean).join(' '),(s.vehiculos||[]).slice(0,3).join(', ')].filter(Boolean).join(' · ');
   return d&&d.results&&d.results[0]?d.results[0].title:'';
 }
+// name for the list: description and brand, then every vehicle that fits in the space
+function nameFor(d){
+  if(!d||d.none||d.blocked)return '';
+  const s=d.summary;
+  if(!s||!(s.pieza||(s.vehiculos||[]).length))return infoLine(d).replace(/\s*[|·-]\s*(mercado\s?libre|env[ií]o gratis).*$/i,'').slice(0,160);
+  let n=[s.pieza,s.marca&&!String(s.pieza).toLowerCase().includes(String(s.marca).toLowerCase())?s.marca:''].filter(Boolean).join(' '),sep=n?' · ':'';
+  for(const v of s.vehiculos||[]){if((n+sep+v).length>160)break;n+=sep+v;sep=', '}
+  return n;
+}
+// ---------- fills in the names of everything in every list, one lookup at a time, and retries what failed ----------
+let nameT=null,nameBusy=false,nameWait=0,nameFails=0;
+const nameTries=new Map();
+const isAuto=it=>it.auto||!it.name||(infoCache[infoKey(it.code)]&&it.name===infoLine(infoCache[infoKey(it.code)]).slice(0,90));
+function applyNames(){
+  const ch=[];
+  items.forEach((it,k)=>{const c=infoCache[infoKey(it.code)];if(!c||c.none||!isAuto(it))return;const n=nameFor(c);if(n&&(n!==it.name||!it.auto))ch.push([k,{...it,name:n,auto:true}])});
+  const a=document.activeElement;
+  const go=a&&a.classList&&a.classList.contains('nm')?ch.filter(([k])=>k!==K(curList().id,a.closest('li').dataset.k)):ch; // not the one being typed
+  if(go.length)commit(go,null,true);
+}
+const pendingNames=()=>{const m=new Map();items.forEach(it=>{if(isAuto(it)&&!known(it.code)&&(!m.has(it.code)||m.get(it.code)<it.t))m.set(it.code,it.t)});
+  return [...m.entries()].sort((a,b)=>(nameTries.get(a[0])||0)-(nameTries.get(b[0])||0)||b[1]-a[1]).map(e=>e[0])};
+function kickNames(){if(!BUSCADOR)return;clearTimeout(nameT);nameT=setTimeout(nameLoop,Math.max(300,nameWait-Date.now()));nameStatus()}
+function nameStatus(){
+  const n=BUSCADOR?pendingNames().length:0,el=$('#nstat');el.hidden=!n;
+  if(n)el.textContent=nameFails>1?`Faltan ${n} descripciones. El buscador está ocupado; sigo probando solo.`:`Buscando descripciones… faltan ${n}`;
+}
+async function nameLoop(){
+  if(nameBusy||!BUSCADOR)return;
+  applyNames();
+  const code=pendingNames()[0];if(!code||navigator.onLine===false){nameStatus();return}
+  nameBusy=true;nameTries.set(code,(nameTries.get(code)||0)+1);
+  const d=await lookup(code);
+  nameBusy=false;
+  if(d.blocked){nameFails++;nameWait=Date.now()+[20e3,60e3,3*60e3,10*60e3,30*60e3][Math.min(nameFails,5)-1]}
+  else{nameFails=0;nameWait=Date.now()+1500}
+  applyNames();render();kickNames();
+}
+window.addEventListener('online',()=>{nameWait=0;kickNames()});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)kickNames()});
 function autoInfo(code,k){
   if(!BUSCADOR)return;
   const mark=t=>{if(!$('#hud').hidden&&$('#hcode').textContent===code)$('#hdata').textContent=t};
-  if(!infoCache[infoKey(code)])mark('Buscando de qué es…');
+  if(!known(code))mark('Buscando de qué es…');
+  nameTries.set(code,(nameTries.get(code)||0)+1);
   lookup(code).then(d=>{
     const line=infoLine(d);
-    mark(line||(d?'No encontré datos en internet':'No se pudo buscar (¿sin internet?)'));
-    const it=items.get(k);
-    if(line&&it&&!it.name)commit([[k,{...it,name:line.slice(0,90)}]],null,true);   // fill the name only if it's empty
+    mark(line||(d.blocked?'Buscador ocupado: lo completo solo en un rato':'No encontré datos en internet'));
+    applyNames();render();kickNames();
     const last=$('#last');if(line&&last.querySelector('.lc')&&last.querySelector('.lc').textContent===code&&!last.querySelector('.dl')){const sm=document.createElement('small');sm.className='dl';sm.textContent=line;last.querySelector('.lc').after(sm)}
   });
 }
@@ -381,9 +427,9 @@ async function showInfo(code){
   const h=document.createElement('h3');h.textContent='Datos de '+code;box.appendChild(h);
   const msg=document.createElement('p');msg.className='note';msg.textContent='Buscando en internet…';box.appendChild(msg);
   box.scrollIntoView({block:'nearest',behavior:'smooth'});
-  const d=await lookup(code);
+  const d=await lookup(code,true);applyNames();render();
   msg.remove();
-  if(!d||!d.results.length){const p=document.createElement('p');p.className='note';p.textContent=d?'No encontré datos de este código. Probá buscarlo con el código del artículo (el texto grande de la etiqueta) en vez del número del código de barras.':'No se pudo buscar. Revisá la conexión a internet.';box.appendChild(p)}
+  if(!d||!d.results.length){const p=document.createElement('p');p.className='note';p.textContent=!d.blocked?'No encontré datos de este código. Probá buscarlo con el código del artículo (el texto grande de la etiqueta) en vez del número del código de barras.':'El buscador está ocupado o no hay internet. La app lo vuelve a intentar sola.';box.appendChild(p)}
   else{
     const s=d.summary;
     if(s&&(s.pieza||s.marca||s.codigo||(s.vehiculos||[]).length)){
@@ -400,7 +446,7 @@ async function showInfo(code){
   }
   const row=document.createElement('div');row.className='row';
   const line=infoLine(d);
-  if(line){const b=document.createElement('button');b.type='button';b.className='ok';b.textContent='Usar como nombre';b.onclick=()=>{const k=K(curList().id,norm(code));const it=items.get(k);if(it){commit([[k,{...it,name:line.slice(0,90)}]]);show('<small>Nombre guardado.</small>','ok')}else show('<small>Ese código no está en esta lista.</small>','bad')};row.appendChild(b)}
+  if(line){const b=document.createElement('button');b.type='button';b.className='ok';b.textContent='Usar como nombre';b.onclick=()=>{const k=K(curList().id,norm(code));const it=items.get(k);if(it){commit([[k,{...it,name:nameFor(d)||line,auto:true}]]);show('<small>Nombre guardado.</small>','ok')}else show('<small>Ese código no está en esta lista.</small>','bad')};row.appendChild(b)}
   const c=document.createElement('button');c.type='button';c.className='no';c.textContent='Cerrar';c.onclick=()=>{box.hidden=true};row.appendChild(c);
   box.appendChild(row);
 }
@@ -409,9 +455,13 @@ async function showInfo(code){
 const list=$('#list');
 function rowEl(code){
   const li=document.createElement('li');li.dataset.k=code;
-  li.innerHTML='<div><span class="c"></span><input class="nm" placeholder="Nombre (opcional)" aria-label="Nombre del producto"><div class="go">Buscar: <a class="gg" target="_blank" rel="noopener">Google</a> · <a class="gm" target="_blank" rel="noopener">Mercado Libre</a><span class="gdw" hidden> · <a class="gd" href="#">Ver datos</a></span></div></div><div class="q"><button type="button" class="m" aria-label="Restar uno">−</button><span class="n"></span><button type="button" class="p" aria-label="Sumar uno">+</button></div><button type="button" class="x" aria-label="Borrar este código">×</button>';
+  li.innerHTML='<div><span class="c"></span><textarea class="nm" rows="1" aria-label="Descripción y aplicación del producto"></textarea><div class="go">Buscar: <a class="gg" target="_blank" rel="noopener">Google</a> · <a class="gm" target="_blank" rel="noopener">Mercado Libre</a><span class="gdw" hidden> · <a class="gd" href="#">Ver datos</a></span></div></div><div class="q"><button type="button" class="m" aria-label="Restar uno">−</button><span class="n"></span><button type="button" class="p" aria-label="Sumar uno">+</button></div><button type="button" class="x" aria-label="Borrar este código">×</button>';
   return li;
 }
+const fit=t=>{t.style.height='auto';t.style.height=Math.max(38,t.scrollHeight+2)+'px'};
+window.addEventListener('resize',()=>list.querySelectorAll('.nm').forEach(fit));
+list.addEventListener('input',e=>{if(e.target.classList.contains('nm'))fit(e.target)});
+list.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.classList.contains('nm')){e.preventDefault();e.target.blur()}});
 const itemsOf=id=>[...items.values()].filter(i=>i.list===id).sort((a,b)=>(b.t||0)-(a.t||0));
 let selSig='';
 function render(){
@@ -426,12 +476,14 @@ function render(){
   shown.forEach((it,i)=>{
     const r=old.get(it.code)||rowEl(it.code);old.delete(it.code);
     r.querySelector('.c').textContent=it.code;
-    const nm=r.querySelector('.nm');if(document.activeElement!==nm&&nm.value!==(it.name||''))nm.value=it.name||'';
+    const nm=r.querySelector('.nm');if(document.activeElement!==nm&&nm.value!==(it.name||'')){nm.value=it.name||'';r.dataset.fit=''}
+    const ck=infoCache[infoKey(it.code)];nm.placeholder=!BUSCADOR?'Nombre (opcional)':ck&&ck.none?'Sin datos en internet: escribilo':'Buscando descripción…';
     r.querySelector('.n').textContent=it.qty;r.querySelector('.m').disabled=it.qty<=1;
     setLinks(r.querySelector('.gg'),r.querySelector('.gm'),it.code);r.querySelector('.gdw').hidden=!BUSCADOR;
     if(list.children[i]!==r)list.insertBefore(r,list.children[i]||null);
   });
   old.forEach(r=>r.remove());
+  [...list.children].filter(r=>r.dataset.fit!=='1').forEach(r=>{fit(r.querySelector('.nm'));r.dataset.fit='1'});
   $('#kinds').textContent=all.length;
   $('#units').textContent=all.reduce((s,i)=>s+i.qty,0);
   $('#empty').hidden=shown.length>0;
@@ -448,7 +500,7 @@ list.addEventListener('click',e=>{
 });
 list.addEventListener('change',e=>{
   if(!e.target.classList.contains('nm'))return;const k=K(curList().id,e.target.closest('li').dataset.k),p=items.get(k),v=e.target.value.trim();
-  if(p&&p.name!==v)commit([[k,{...p,name:v}]]);
+  if(p&&p.name!==v)commit([[k,{...p,name:v,auto:false}]]);
 });
 $('#q').addEventListener('input',render);
 $('#undo').onclick=()=>{
@@ -458,7 +510,7 @@ $('#undo').onclick=()=>{
   u.lists.forEach(([id])=>pushList(id));
   if(u.cur&&allLists().some(l=>l.id===u.cur))cur=u.cur;
   if(!allLists().some(l=>l.id===cur))cur=allLists()[0].id;
-  saveLocal();render();show('<small>Deshecho.</small>');
+  saveLocal();render();kickNames();show('<small>Deshecho.</small>');
 };
 
 // confirm
@@ -548,7 +600,7 @@ $('#confm').setAttribute('aria-pressed',String(confirmMode));
 function hud(state,code,info,plus){
   const h=$('#hud');h.className='hud';void h.offsetWidth;h.className='hud '+state;h.hidden=false;
   $('#hplus').textContent=plus||'';$('#hcode').textContent=code;$('#hinfo').textContent=info||'';
-  const ci=infoCache[infoKey(code)];$('#hdata').textContent=BUSCADOR&&(state==='ok'||state==='rep')?(ci?(infoLine(ci)||'No encontré datos en internet'):'Buscando de qué es…'):'';
+  const ci=known(code);$('#hdata').textContent=BUSCADOR&&(state==='ok'||state==='rep')?(ci?(infoLine(ci)||'No encontré datos en internet'):'Buscando de qué es…'):'';
   $('#hundow').hidden=!(state==='ok'||state==='rep');$('#hsrch').hidden=!(state==='ok'||state==='rep'||state==='ask');if(!$('#hsrch').hidden)setLinks($('#hgg'),$('#hml'),code);$('#hask').hidden=state!=='ask';$('#hfix').hidden=!(state==='ask'&&pendingText);
   clearTimeout(hudT);if(state!=='ask')hudT=setTimeout(()=>{h.hidden=true},state==='rep'?8000:state==='gone'?2000:7000);
 }
@@ -801,7 +853,7 @@ const fname=s=>(s.normalize('NFC').replace(/[^\p{L}\p{N} ._-]/gu,'').trim().repl
 function sheet(arr){
   const rows=[['Código','Nombre','Cantidad'],...arr.map(i=>[i.code,i.name||'',i.qty])];
   if(arr.length)rows.push([],['Total','',{t:'n',v:arr.reduce((s,i)=>s+i.qty,0),f:`SUM(C2:C${arr.length+1})`}]);
-  const ws=XLSX.utils.aoa_to_sheet(rows);ws['!cols']=[{wch:24},{wch:30},{wch:10}];return ws;
+  const ws=XLSX.utils.aoa_to_sheet(rows);ws['!cols']=[{wch:24},{wch:70},{wch:10}];return ws;
 }
 async function saveFile(name,data){
   if(dl){
