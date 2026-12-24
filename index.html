@@ -65,6 +65,10 @@ input,select{font-size:16px;min-height:44px;border:1px solid var(--line);border-
 #hyes{background:#c1121f;color:#fff;border:0}
 #hno{background:#e9edf3;color:#10131a;border:0}
 #hfix{background:#0b4f8a;color:#fff;border:0}
+.hs{display:flex;gap:8px;align-items:center}
+.hs span{font-size:14px;opacity:.9;flex:none}
+.hs a{flex:1;display:flex;align-items:center;justify-content:center;min-height:44px;border-radius:10px;font-weight:600;text-decoration:none;color:inherit;background:#ffffff26;border:1px solid currentColor}
+.hud.ask .hs a{background:#eef3f9;border-color:#c9d6e6;color:#0b4f8a}
 .tbadge{position:absolute;top:8px;left:8px;z-index:5;background:#10131acc;color:#fff;font-size:13px;padding:4px 10px 4px 22px;border-radius:999px;pointer-events:none}
 .tbadge::before{content:'';position:absolute;left:9px;top:50%;width:7px;height:7px;margin-top:-3.5px;border-radius:50%;background:#ffd54a;animation:blink 1s infinite}
 @keyframes blink{50%{opacity:.2}}
@@ -81,6 +85,7 @@ input,select{font-size:16px;min-height:44px;border:1px solid var(--line);border-
 .last b{font-size:30px;line-height:1;color:#fff}
 .last .lc{overflow-wrap:anywhere}
 .last small{display:block;color:#c7d6e6;font-size:14px}
+.last .lk a{color:#fff;font-weight:600;display:inline-block;padding:6px 2px}
 .last.bad{background:#c1121f40}
 .last.ok{animation:pop .5s}
 @keyframes pop{from{background:#ffffff55}}
@@ -116,6 +121,7 @@ input,select{font-size:16px;min-height:44px;border:1px solid var(--line);border-
       <div id="hud" class="hud" hidden aria-live="assertive">
         <div class="hc"><b id="hplus"></b><div><span id="hcode"></span><small id="hinfo"></small></div></div>
         <div class="hb" id="hundow"><button type="button" id="hundo">Quitar este escaneo</button></div>
+        <div class="hs" id="hsrch"><span>Buscar:</span><a id="hgg" target="_blank" rel="noopener">Google</a><a id="hml" target="_blank" rel="noopener">Mercado Libre</a></div>
         <div class="hb" id="hask"><button type="button" id="hyes">Sumar</button><button type="button" id="hfix" hidden>Corregir</button><button type="button" id="hno">Descartar</button></div>
       </div>
     </div>
@@ -183,6 +189,10 @@ input,select{font-size:16px;min-height:44px;border:1px solid var(--line);border-
 #list li{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
 #list .c{font-weight:600;overflow-wrap:anywhere;display:block;font-size:15px}
 #list .nm{min-height:36px;font-size:16px;margin-top:4px;border-style:dashed}
+#list .go{font-size:14px;color:var(--mute);margin-top:6px}
+#list .go a{color:var(--blue);font-weight:600;display:inline-block;padding:6px 2px}
+:root[data-theme=dark] #list .go a{color:#7fb3e6}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) #list .go a{color:#7fb3e6}}
 .q{display:flex;align-items:center;gap:4px}
 .q button{width:40px;padding:0;font-size:20px}
 .q .n{min-width:2.4em;text-align:center;font-size:22px;font-weight:600}
@@ -211,6 +221,7 @@ footer p{margin:0 0 8px}
   <ul id="list"></ul>
   <p class="empty" id="empty"></p>
   <footer>
+    <p>Para saber de qué auto es una pieza, tocá “Google” o “Mercado Libre” apenas la escaneás (o al lado de cada código en la lista): se abre la búsqueda en el navegador. En Mercado Libre los títulos suelen decir el vehículo.</p>
     <p>Al leer un código en vivo, aparece encima de la cámara con su total; si te equivocaste, tocá “Quitar este escaneo”. Si se lee el mismo código dos veces seguidas, el aviso se pone amarillo. Con “Confirmar cada código”, nada se suma hasta que toques “Sumar”.</p>
     <p>Códigos de barras: apuntá con el código derecho y nítido. Si está oscuro usá la linterna; si está lejos o es chico, usá el zoom en lugar de acercarte demasiado (muy cerca la cámara no enfoca). En vivo, un código que queda frente a la cámara cuenta una sola vez: para sumarlo de nuevo, sacalo de cuadro un segundo y volvé a apuntar.</p>
     <p>Etiquetas con el código de barras borroso o mal impreso: activá “Leer texto automáticamente” y apuntá al código escrito grande. Lo lee varias veces, y cuando está seguro te lo muestra para que toques “Sumar” o “Corregir”.</p>
@@ -290,15 +301,24 @@ function add(code,n,upper){
   const l=curList();cur=l.id;const k=K(l.id,code),p=items.get(k);
   commit([[k,p?{...p,qty:p.qty+n,t:Date.now()}:{list:l.id,code,name:'',qty:n,t:Date.now()}]],ensureList());
   const it=items.get(k);beep();
-  show(`<b>+${n}</b><div><span class="lc">${esc(code)}</span><small>${it.name?esc(it.name)+' · ':''}Total: ${it.qty} · ${esc(curList().name)}</small></div>`,'ok');
+  const u=searchUrls(code);
+  show(`<b>+${n}</b><div><span class="lc">${esc(code)}</span><small>${it.name?esc(it.name)+' · ':''}Total: ${it.qty} · ${esc(curList().name)}</small><small class="lk">Buscar: <a href="${esc(u.g)}" target="_blank" rel="noopener">Google</a> · <a href="${esc(u.ml)}" target="_blank" rel="noopener">Mercado Libre</a></small></div>`,'ok');
   return {k,code,n,qty:it.qty,name:it.name};
 }
+
+// ---------- look up a code on the web (opens the browser; pages can't open by themselves without a tap) ----------
+function searchUrls(code){
+  const k=K(curList().id,code),it=items.get(k),q=(code+' '+((it&&it.name)||'')).trim();
+  const slug=q.toLowerCase().replace(/\s+/g,'-').split('-').map(encodeURIComponent).join('-');
+  return {g:'https://www.google.com/search?q='+encodeURIComponent(q+' repuesto aplicación vehículo'),ml:'https://listado.mercadolibre.com.ar/'+slug};
+}
+function setLinks(ag,am,code){const u=searchUrls(code);ag.href=u.g;am.href=u.ml}
 
 // ---------- render ----------
 const list=$('#list');
 function rowEl(code){
   const li=document.createElement('li');li.dataset.k=code;
-  li.innerHTML='<div><span class="c"></span><input class="nm" placeholder="Nombre (opcional)" aria-label="Nombre del producto"></div><div class="q"><button type="button" class="m" aria-label="Restar uno">−</button><span class="n"></span><button type="button" class="p" aria-label="Sumar uno">+</button></div><button type="button" class="x" aria-label="Borrar este código">×</button>';
+  li.innerHTML='<div><span class="c"></span><input class="nm" placeholder="Nombre (opcional)" aria-label="Nombre del producto"><div class="go">Buscar: <a class="gg" target="_blank" rel="noopener">Google</a> · <a class="gm" target="_blank" rel="noopener">Mercado Libre</a></div></div><div class="q"><button type="button" class="m" aria-label="Restar uno">−</button><span class="n"></span><button type="button" class="p" aria-label="Sumar uno">+</button></div><button type="button" class="x" aria-label="Borrar este código">×</button>';
   return li;
 }
 const itemsOf=id=>[...items.values()].filter(i=>i.list===id).sort((a,b)=>(b.t||0)-(a.t||0));
@@ -317,6 +337,7 @@ function render(){
     r.querySelector('.c').textContent=it.code;
     const nm=r.querySelector('.nm');if(document.activeElement!==nm&&nm.value!==(it.name||''))nm.value=it.name||'';
     r.querySelector('.n').textContent=it.qty;r.querySelector('.m').disabled=it.qty<=1;
+    setLinks(r.querySelector('.gg'),r.querySelector('.gm'),it.code);
     if(list.children[i]!==r)list.insertBefore(r,list.children[i]||null);
   });
   old.forEach(r=>r.remove());
@@ -435,8 +456,8 @@ $('#confm').setAttribute('aria-pressed',String(confirmMode));
 function hud(state,code,info,plus){
   const h=$('#hud');h.className='hud';void h.offsetWidth;h.className='hud '+state;h.hidden=false;
   $('#hplus').textContent=plus||'';$('#hcode').textContent=code;$('#hinfo').textContent=info||'';
-  $('#hundow').hidden=!(state==='ok'||state==='rep');$('#hask').hidden=state!=='ask';$('#hfix').hidden=!(state==='ask'&&pendingText);
-  clearTimeout(hudT);if(state!=='ask')hudT=setTimeout(()=>{h.hidden=true},state==='rep'?6000:state==='gone'?2000:4000);
+  $('#hundow').hidden=!(state==='ok'||state==='rep');$('#hsrch').hidden=!(state==='ok'||state==='rep'||state==='ask');if(!$('#hsrch').hidden)setLinks($('#hgg'),$('#hml'),code);$('#hask').hidden=state!=='ask';$('#hfix').hidden=!(state==='ask'&&pendingText);
+  clearTimeout(hudT);if(state!=='ask')hudT=setTimeout(()=>{h.hidden=true},state==='rep'?8000:state==='gone'?2000:7000);
 }
 function liveAdd(txt){
   const r=add(txt,step());if(!r)return;
