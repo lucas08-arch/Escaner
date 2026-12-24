@@ -1,0 +1,8 @@
+name = "escaner-buscar"
+main = "index.js"
+compatibility_date = "2025-11-01"
+workers_dev = true
+
+# Free Cloudflare AI, used to summarise what the search found
+[ai]
+binding = "AI"
