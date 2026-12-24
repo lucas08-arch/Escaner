@@ -1,4 +1,4 @@
-// Buscador del Escáner (v1.1): recibe un código, lo busca en Mercado Libre (y si hace falta en DuckDuckGo)
+// Buscador del Escáner (v1.1): recibe un código, lo busca en internet (Tavily y, si hace falta, DuckDuckGo)
 // y devuelve los resultados más un resumen hecho con la IA gratis de Cloudflare.
 // Todo corre en el plan gratis de Cloudflare: no usa claves ni servicios pagos.
 
@@ -8,7 +8,7 @@ const CORS = {
   'Access-Control-Allow-Methods': 'GET, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type',
 };
-const CACHE_VERSION = 'v2';
+const CACHE_VERSION = 'v3';
 const AI_MODELS = ['@cf/meta/llama-3.1-8b-instruct-fast', '@cf/meta/llama-3.1-8b-instruct', '@cf/meta/llama-3.2-3b-instruct'];
 
 export default {
@@ -26,7 +26,7 @@ export default {
 
     const errors = [];
     const isEan = /^\d{8}$|^\d{12,14}$/.test(code);
-    let { results, sources, matched } = await search(code, isEan, errors);
+    let { results, sources, matched } = await search(env, code, isEan, errors);
 
     let summary = null;
     if (matched && env.AI) {
@@ -34,7 +34,7 @@ export default {
       // a barcode number often gives the part but not the vehicles: look again with the maker's own code
       const art = summary && summary.codigo;
       if (isEan && art && norm(art) !== norm(code) && norm(art).length >= 5 && !summary.vehiculos.length) {
-        const more = await search(art, false, errors);
+        const more = await search(env, art, false, errors);
         if (more.matched) {
           try {
             const s2 = await summarize(env, art, more.results);
@@ -69,19 +69,18 @@ const clean = s => String(s || '').replace(/\s+/g, ' ').trim();
 const norm = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 
 // Asks each source in turn until enough results really mention the code.
-async function search(code, isEan, errors) {
+async function search(env, code, isEan, errors) {
   const all = [];
   const used = new Set();
   const want = norm(code);
   const hits = r => norm(`${r.title} ${r.snippet || ''} ${r.url || ''}`).includes(want) || r.exact;
   const steps = [
-    ['Mercado Libre', () => mercadoLibre(code)],
+    ['Tavily', () => tavily(env, code, isEan)],
     ...(isEan ? [['UPCitemdb', () => upcItemDb(code)]] : []),
-    ['Bing', () => bing(`"${code}"`)],
     ['DuckDuckGo', () => duckDuckGo(isEan ? code : code + ' repuesto aplicación')],
   ];
   for (const [name, run] of steps) {
-    if (all.filter(hits).length >= 3) break;
+    if (all.filter(hits).length >= 2) break;
     try {
       const got = await run();
       if (got.length) { all.push(...got.map(r => ({ ...r, src: name }))); }
@@ -110,63 +109,21 @@ async function upcItemDb(code) {
   })).filter(x => x.title);
 }
 
-// ---------- Bing, through its public RSS feed ----------
-async function bing(q) {
-  const r = await fetch(`https://www.bing.com/search?q=${encodeURIComponent(q)}&format=rss&setlang=es&cc=AR&count=10`, {
-    headers: { Accept: 'application/rss+xml, text/xml', 'Accept-Language': 'es-AR,es;q=0.9' },
+// ---------- Tavily: free search API. Works without a key (light use); with TAVILY_API_KEY it gets 1,000 searches a month ----------
+async function tavily(env, code, isEan) {
+  const headers = { 'Content-Type': 'application/json' };
+  if (env.TAVILY_API_KEY) headers.Authorization = `Bearer ${env.TAVILY_API_KEY}`;
+  else headers['X-Tavily-Access-Mode'] = 'keyless';
+  const r = await fetch('https://api.tavily.com/search', {
+    method: 'POST', headers,
+    body: JSON.stringify({ query: isEan ? code : `${code} repuesto aplicación vehículo`, max_results: 10, search_depth: 'basic', country: 'argentina' }),
   });
-  if (!r.ok) throw new Error('HTTP ' + r.status);
-  const xml = await r.text();
-  if (!xml.includes('<rss')) throw new Error('sin RSS');
-  const tag = (b, t) => unent(clean((b.match(new RegExp(`<${t}>([\\s\\S]*?)</${t}>`)) || [])[1]).replace(/<!\[CDATA\[|\]\]>/g, ''));
-  return (xml.match(/<item>[\s\S]*?<\/item>/g) || []).map(b => ({ title: tag(b, 'title'), url: tag(b, 'link'), snippet: tag(b, 'description').slice(0, 300), from: 'Web' })).filter(x => x.title).slice(0, 10);
+  if (!r.ok) throw new Error('HTTP ' + r.status + ' ' + (await r.text()).slice(0, 160));
+  const j = await r.json();
+  if (!Array.isArray(j.results)) throw new Error('sin resultados: ' + JSON.stringify(j).slice(0, 160));
+  return j.results.map(x => ({ title: clean(x.title), url: x.url, snippet: clean(x.content).slice(0, 400), from: 'Web' }));
 }
 const unent = s => s.replace(/&#(\d+);/g, (m, n) => String.fromCodePoint(+n)).replace(/&quot;/g, '"').replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
-
-// ---------- Mercado Libre ----------
-async function mercadoLibre(code) {
-  // 1) public search API, when it answers without a token
-  try {
-    const r = await fetch(`https://api.mercadolibre.com/sites/MLA/search?q=${encodeURIComponent(code)}&limit=8`, {
-      headers: { 'User-Agent': UA, Accept: 'application/json' },
-    });
-    if (r.ok) {
-      const j = await r.json();
-      const out = (j.results || []).map(x => ({
-        title: clean(x.title), url: x.permalink, price: x.price ? `$ ${Math.round(x.price).toLocaleString('es-AR')}` : '', from: 'Mercado Libre',
-      })).filter(x => x.title);
-      if (out.length) return out;
-    }
-  } catch (e) { /* fall through to the web page */ }
-
-  // 2) the listing page, read with Cloudflare's HTML parser
-  const slug = code.toLowerCase().replace(/\s+/g, '-').split('-').map(encodeURIComponent).join('-');
-  const r = await fetch(`https://listado.mercadolibre.com.ar/${slug}`, {
-    headers: { 'User-Agent': UA, Accept: 'text/html,application/xhtml+xml', 'Accept-Language': 'es-AR,es;q=0.9' },
-    redirect: 'follow',
-  });
-  if (!r.ok) throw new Error('HTTP ' + r.status);
-  const items = [];
-  let cur = null;
-  const start = () => { cur = { title: '', url: '', price: '', from: 'Mercado Libre' }; items.push(cur); };
-  let inPrice = false;
-  const rw = new HTMLRewriter()
-    .on('li.ui-search-layout__item', { element() { start(); } })
-    .on('a.poly-component__title, h2.ui-search-item__title', {
-      element(e) { if (!cur) start(); const h = e.getAttribute('href'); if (h && !cur.url) cur.url = h; },
-      text(t) { if (cur && cur.title.length < 200) cur.title += t.text; },
-    })
-    .on('a.ui-search-link', { element(e) { if (cur && !cur.url) cur.url = e.getAttribute('href') || ''; } })
-    .on('.poly-price__current .andes-money-amount__fraction, .ui-search-price__second-line .andes-money-amount__fraction', {
-      element() { inPrice = !!(cur && !cur.price); },
-      text(t) { if (inPrice && cur) { cur.price += t.text; if (t.lastInTextNode) inPrice = false; } },
-    });
-  await rw.transform(r).text();
-  return items
-    .map(x => ({ ...x, title: clean(x.title), price: x.price ? '$ ' + clean(x.price) : '' }))
-    .filter(x => x.title.length > 5)
-    .slice(0, 8);
-}
 
 // ---------- DuckDuckGo (HTML version) ----------
 async function duckDuckGo(q) {
@@ -195,7 +152,7 @@ async function duckDuckGo(q) {
 
 // ---------- summary with the free Cloudflare AI ----------
 async function summarize(env, code, results) {
-  const list = results.map((r, i) => `${i + 1}. ${r.title}${r.snippet ? ' — ' + r.snippet : ''}`).join('\n').slice(0, 3500);
+  const list = results.map((r, i) => `${i + 1}. ${r.title}${r.snippet ? ' — ' + r.snippet : ''}`).join('\n').slice(0, 5000);
   const messages = [
     { role: 'system', content: 'Sos un experto en repuestos de autos de Argentina. Respondés solo con un objeto JSON válido, sin texto antes ni después.' },
     { role: 'user', content:
@@ -204,12 +161,12 @@ Resultados de búsqueda:
 ${list}
 
 Devolvé un JSON con estas claves:
-"pieza": qué es, en español y corto (por ejemplo "Rulemán de rueda delantera"),
+"pieza": descripción del artículo en español, corta (por ejemplo "Rulemán de rueda delantera", "Amortiguador trasero"),
 "marca": la marca del repuesto,
 "codigo": el código de artículo del fabricante si aparece,
 "vehiculos": lista de vehículos con motor y años si aparecen (máximo 8),
 "equivalencias": otros códigos equivalentes si aparecen (máximo 6).
-Usá solamente datos que estén en los resultados. Si algo no aparece, dejalo vacío ("" o []).` },
+Usá solamente datos que estén en los resultados y que se refieran a este código exacto, no a otros productos de la misma página. Si algo no aparece, dejalo vacío ("" o []).` },
   ];
   let last = null;
   for (const model of AI_MODELS) {

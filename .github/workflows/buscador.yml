@@ -52,6 +52,15 @@ jobs:
           echo "Dirección: $URL"
           echo "URL=$URL" >> "$GITHUB_ENV"
 
+      - name: Pasar la clave gratis de Tavily (opcional)
+        if: steps.chk.outputs.ok == 'true'
+        working-directory: worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          TAVILY: ${{ secrets.TAVILY_API_KEY }}
+        run: |
+          if [ -n "$TAVILY" ]; then printf '%s' "$TAVILY" | npx --yes wrangler@4.172.1 secret put TAVILY_API_KEY; else echo "Sin clave de Tavily: se usa el modo sin clave."; fi
+
       - name: Probar y guardar la dirección para la app
         if: steps.chk.outputs.ok == 'true' && env.URL != ''
         run: |
