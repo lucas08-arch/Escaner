@@ -8,8 +8,9 @@ const CORS = {
   'Access-Control-Allow-Methods': 'GET, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type',
 };
-const CACHE_VERSION = 'v3';
-const AI_MODELS = ['@cf/meta/llama-3.1-8b-instruct-fast', '@cf/meta/llama-3.1-8b-instruct', '@cf/meta/llama-3.2-3b-instruct'];
+const CACHE_VERSION = 'v4';
+// first one that answers with valid JSON wins; all of them run on the free plan
+const AI_MODELS = ['@cf/google/gemma-4-26b-a4b-it', '@cf/meta/llama-3.3-70b-instruct-fp8-fast', '@cf/meta/llama-3.1-8b-instruct-fast'];
 
 export default {
   async fetch(request, env, ctx) {
@@ -26,7 +27,7 @@ export default {
 
     const errors = [];
     const isEan = /^\d{8}$|^\d{12,14}$/.test(code);
-    let { results, sources, matched } = await search(env, code, isEan, errors);
+    let { results, sources, matched, answered } = await search(env, code, isEan, errors);
 
     let summary = null;
     if (matched && env.AI) {
@@ -49,9 +50,9 @@ export default {
     }
 
     // blocked: a source refused or failed and nothing useful came back, so it is worth trying again later
-    const blocked = !matched && errors.some(e => !e.startsWith('ai') && !e.startsWith('sin coinc'));
+    const blocked = !matched && !answered;
     const body = { code, matched, blocked, sources, results, summary, errors, at: Date.now() };
-    const ttl = summary ? 2592000 : matched ? 1800 : blocked ? 0 : 43200;
+    const ttl = summary ? 2592000 : matched ? 1800 : blocked ? 0 : 604800;
     if (ttl) {
       ctx.waitUntil(cache.put(key, new Response(JSON.stringify(body), {
         headers: { 'Content-Type': 'application/json', 'Cache-Control': `public, max-age=${ttl}` },
@@ -74,15 +75,19 @@ async function search(env, code, isEan, errors) {
   const used = new Set();
   const want = norm(code);
   const hits = r => norm(`${r.title} ${r.snippet || ''} ${r.url || ''}`).includes(want) || r.exact;
+  let answered = false;
   const steps = [
-    ['Tavily', () => tavily(env, code, isEan)],
+    ['Tavily', () => tavily(env, `"${code}"`, true)],
+    ...(!isEan && spaced(code) ? [['Tavily', () => tavily(env, `"${spaced(code)}"`, true)]] : []),
+    ...(!isEan ? [['Tavily', () => tavily(env, `${code} repuesto auto`, false)]] : []),
     ...(isEan ? [['UPCitemdb', () => upcItemDb(code)]] : []),
     ['DuckDuckGo', () => duckDuckGo(isEan ? code : code + ' repuesto aplicación')],
   ];
   for (const [name, run] of steps) {
-    if (all.filter(hits).length >= 2) break;
+    if (all.filter(hits).length >= (name === 'DuckDuckGo' ? 1 : 2)) break;
     try {
       const got = await run();
+      if (name === 'Tavily') answered = true;
       if (got.length) { all.push(...got.map(r => ({ ...r, src: name }))); }
     } catch (e) { errors.push(`${name}: ${e.message}`); }
   }
@@ -95,7 +100,7 @@ async function search(env, code, isEan, errors) {
     if (!t || seen.has(t)) return false;
     seen.add(t); used.add(r.src); return true;
   }).slice(0, 8).map(({ src, exact, ...r }) => r);
-  return { results, sources: [...used], matched: good.length > 0 };
+  return { results, sources: [...used], matched: good.length > 0, answered };
 }
 
 // ---------- barcode numbers: free public database, no key ----------
@@ -110,18 +115,24 @@ async function upcItemDb(code) {
 }
 
 // ---------- Tavily: free search API. Works without a key (light use); with TAVILY_API_KEY it gets 1,000 searches a month ----------
-async function tavily(env, code, isEan) {
+async function tavily(env, query, exact) {
   const headers = { 'Content-Type': 'application/json' };
   if (env.TAVILY_API_KEY) headers.Authorization = `Bearer ${env.TAVILY_API_KEY}`;
   else headers['X-Tavily-Access-Mode'] = 'keyless';
   const r = await fetch('https://api.tavily.com/search', {
     method: 'POST', headers,
-    body: JSON.stringify({ query: isEan ? code : `${code} repuesto aplicación vehículo`, max_results: 10, search_depth: 'basic', country: 'argentina' }),
+    body: JSON.stringify({ query, max_results: 10, search_depth: 'basic', country: 'argentina', ...(exact ? { exact_match: true } : {}) }),
   });
   if (!r.ok) throw new Error('HTTP ' + r.status + ' ' + (await r.text()).slice(0, 160));
   const j = await r.json();
   if (!Array.isArray(j.results)) throw new Error('sin resultados: ' + JSON.stringify(j).slice(0, 160));
-  return j.results.map(x => ({ title: clean(x.title), url: x.url, snippet: clean(x.content).slice(0, 400), from: 'Web' }));
+  return j.results.map(x => ({ title: clean(x.title), url: x.url, snippet: clean(x.content).slice(0, 700), from: 'Web' }));
+}
+// other ways the same code gets printed: 316222009 -> 316 222 009, BAH-0106DX -> BAH-0106 DX
+function spaced(code) {
+  if (/^\d{9}$/.test(code)) return code.replace(/(\d{3})(?=\d)/g, '$1 ');
+  const m = code.match(/^(.*\d)([A-Z]{1,3})$/i);
+  return m ? `${m[1]} ${m[2]}` : '';
 }
 const unent = s => s.replace(/&#(\d+);/g, (m, n) => String.fromCodePoint(+n)).replace(/&quot;/g, '"').replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 
@@ -152,7 +163,7 @@ async function duckDuckGo(q) {
 
 // ---------- summary with the free Cloudflare AI ----------
 async function summarize(env, code, results) {
-  const list = results.map((r, i) => `${i + 1}. ${r.title}${r.snippet ? ' — ' + r.snippet : ''}`).join('\n').slice(0, 5000);
+  const list = results.map((r, i) => `${i + 1}. ${r.title}${r.snippet ? ' — ' + r.snippet : ''}`).join('\n').slice(0, 6000);
   const messages = [
     { role: 'system', content: 'Sos un experto en repuestos de autos de Argentina. Respondés solo con un objeto JSON válido, sin texto antes ni después.' },
     { role: 'user', content:
@@ -164,25 +175,28 @@ Devolvé un JSON con estas claves:
 "pieza": descripción del artículo en español, corta (por ejemplo "Rulemán de rueda delantera", "Amortiguador trasero"),
 "marca": la marca del repuesto,
 "codigo": el código de artículo del fabricante si aparece,
-"vehiculos": lista de vehículos con motor y años si aparecen (máximo 8),
+"vehiculos": lista de textos, uno por modelo de vehículo, con motor y años si aparecen (por ejemplo ["Ford EcoSport 2.0 2003-2013", "Ford Focus 1.8 2000-2005"]; sin repetir modelos, máximo 8),
 "equivalencias": otros códigos equivalentes si aparecen (máximo 6).
 Usá solamente datos que estén en los resultados y que se refieran a este código exacto, no a otros productos de la misma página. Si algo no aparece, dejalo vacío ("" o []).` },
   ];
-  let last = null;
+  // the list may come back as texts or as objects ({marca, modelo, años}); always end up with plain texts
+  const flat = v => clean(v && typeof v === 'object' ? Object.values(v).flat(3).filter(x => typeof x !== 'object').join(' ') : v);
+  const list2 = (v, n) => [...new Set((Array.isArray(v) ? v : v ? [v] : []).map(flat).filter(Boolean))].slice(0, n);
+  const strs = { type: 'array', items: { type: 'string' } };
+  const schema = { type: 'object', properties: { pieza: { type: 'string' }, marca: { type: 'string' }, codigo: { type: 'string' }, vehiculos: strs, equivalencias: strs }, required: ['pieza', 'marca', 'codigo', 'vehiculos', 'equivalencias'] };
+  const fails = [];
   for (const model of AI_MODELS) {
     try {
-      const out = await env.AI.run(model, { messages, max_tokens: 450, temperature: 0.1 });
-      const text = typeof out === 'string' ? out : (out.response ?? JSON.stringify(out));
-      const obj = typeof text === 'object' ? text : JSON.parse(String(text).slice(String(text).indexOf('{'), String(text).lastIndexOf('}') + 1));
-      return {
-        pieza: clean(obj.pieza).slice(0, 80),
-        marca: clean(obj.marca).slice(0, 40),
-        codigo: clean(obj.codigo).slice(0, 40),
-        vehiculos: (Array.isArray(obj.vehiculos) ? obj.vehiculos : []).map(clean).filter(Boolean).slice(0, 8),
-        equivalencias: (Array.isArray(obj.equivalencias) ? obj.equivalencias : []).map(clean).filter(Boolean).slice(0, 6),
-        modelo: model,
-      };
-    } catch (e) { last = e; }
+      const opts = { messages, max_tokens: 900, temperature: 0.1 };
+      if (model.includes('llama-3.3')) opts.response_format = { type: 'json_schema', json_schema: schema };
+      if (model.includes('gemma-4')) opts.chat_template_kwargs = { enable_thinking: false };
+      const out = await env.AI.run(model, opts);
+      const text = typeof out === 'string' ? out : out.response ?? out.choices?.[0]?.message?.content ?? '';
+      const obj = typeof text === 'object' && text ? text : JSON.parse(String(text).slice(String(text).indexOf('{'), String(text).lastIndexOf('}') + 1));
+      const res = { pieza: flat(obj.pieza).slice(0, 80), marca: flat(obj.marca).slice(0, 40), codigo: flat(obj.codigo).slice(0, 40), vehiculos: list2(obj.vehiculos, 8), equivalencias: list2(obj.equivalencias, 6), modelo: model };
+      if (!res.pieza && !res.vehiculos.length) throw new Error('vacío');
+      return res;
+    } catch (e) { fails.push(model.split('/').pop() + ': ' + String(e.message).slice(0, 120)); }
   }
-  throw last || new Error('sin modelo');
+  throw new Error(fails.join(' | '));
 }
