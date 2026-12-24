@@ -1,4 +1,4 @@
-// Buscador del Escáner (v1.1): recibe un código, lo busca en internet (Tavily y, si hace falta, DuckDuckGo)
+// Buscador del Escáner (v3): recibe un código, lo busca en internet (Tavily y, si hace falta, DuckDuckGo)
 // y devuelve los resultados más un resumen hecho con la IA gratis de Cloudflare.
 // Todo corre en el plan gratis de Cloudflare: no usa claves ni servicios pagos.
 
