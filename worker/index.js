@@ -49,7 +49,7 @@ export default {
     }
 
     // blocked: a source refused or failed and nothing useful came back, so it is worth trying again later
-    const blocked = !matched && errors.some(e => !e.startsWith('ai'));
+    const blocked = !matched && errors.some(e => !e.startsWith('ai') && !e.startsWith('sin coinc'));
     const body = { code, matched, blocked, sources, results, summary, errors, at: Date.now() };
     const ttl = summary ? 2592000 : matched ? 1800 : blocked ? 0 : 43200;
     if (ttl) {
@@ -77,8 +77,8 @@ async function search(code, isEan, errors) {
   const steps = [
     ['Mercado Libre', () => mercadoLibre(code)],
     ...(isEan ? [['UPCitemdb', () => upcItemDb(code)]] : []),
+    ['Bing', () => bing(`"${code}"`)],
     ['DuckDuckGo', () => duckDuckGo(isEan ? code : code + ' repuesto aplicación')],
-    ['Bing', () => bing(isEan ? code : code + ' repuesto')],
   ];
   for (const [name, run] of steps) {
     if (all.filter(hits).length >= 3) break;
@@ -89,6 +89,7 @@ async function search(code, isEan, errors) {
   }
   const good = all.filter(hits);
   const pick = good.length ? good : all;
+  if (!good.length) errors.push('sin coincidencias en ' + all.length + ' resultados');
   const seen = new Set();
   const results = pick.filter(r => {
     const t = (r.title || '').toLowerCase();
@@ -109,31 +110,16 @@ async function upcItemDb(code) {
   })).filter(x => x.title);
 }
 
-// ---------- Bing ----------
+// ---------- Bing, through its public RSS feed ----------
 async function bing(q) {
-  const r = await fetch(`https://www.bing.com/search?q=${encodeURIComponent(q)}&setlang=es&cc=AR`, {
-    headers: { 'User-Agent': UA, Accept: 'text/html', 'Accept-Language': 'es-AR,es;q=0.9' },
+  const r = await fetch(`https://www.bing.com/search?q=${encodeURIComponent(q)}&format=rss&setlang=es&cc=AR&count=10`, {
+    headers: { Accept: 'application/rss+xml, text/xml', 'Accept-Language': 'es-AR,es;q=0.9' },
   });
   if (!r.ok) throw new Error('HTTP ' + r.status);
-  const items = [];
-  let cur = null;
-  const rw = new HTMLRewriter()
-    .on('li.b_algo', { element() { cur = { title: '', url: '', snippet: '', from: 'Web' }; items.push(cur); } })
-    .on('li.b_algo h2 a', {
-      element(e) {
-        if (!cur || cur.url) return;
-        let href = e.getAttribute('href') || '';
-        try {
-          const u = new URL(href.replace(/&amp;/g, '&')).searchParams.get('u');
-          if (u && u.startsWith('a1')) href = atob(u.slice(2).replace(/-/g, '+').replace(/_/g, '/'));
-        } catch (err) {}
-        cur.url = href;
-      },
-      text(t) { if (cur && cur.title.length < 200) cur.title += t.text; },
-    })
-    .on('li.b_algo p', { text(t) { if (cur && cur.snippet.length < 300) cur.snippet += t.text; } });
-  await rw.transform(r).text();
-  return items.map(x => ({ ...x, title: unent(clean(x.title)), snippet: unent(clean(x.snippet)) })).filter(x => x.title).slice(0, 8);
+  const xml = await r.text();
+  if (!xml.includes('<rss')) throw new Error('sin RSS');
+  const tag = (b, t) => unent(clean((b.match(new RegExp(`<${t}>([\\s\\S]*?)</${t}>`)) || [])[1]).replace(/<!\[CDATA\[|\]\]>/g, ''));
+  return (xml.match(/<item>[\s\S]*?<\/item>/g) || []).map(b => ({ title: tag(b, 'title'), url: tag(b, 'link'), snippet: tag(b, 'description').slice(0, 300), from: 'Web' })).filter(x => x.title).slice(0, 10);
 }
 const unent = s => s.replace(/&#(\d+);/g, (m, n) => String.fromCodePoint(+n)).replace(/&quot;/g, '"').replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 
