@@ -341,7 +341,7 @@ function setLinks(ag,am,code){const u=searchUrls(code);ag.href=u.g;am.href=u.ml}
 // ---------- free lookup server (Cloudflare): what part it is and which vehicles ----------
 let BUSCADOR=null,infoCache={};
 const infoReq=new Map();
-try{infoCache=JSON.parse(localStorage.getItem('escaner-info')||'{}')}catch(e){}
+try{infoCache=JSON.parse(localStorage.getItem('escaner-info')||'{}');for(const k in infoCache)if(JSON.stringify(infoCache[k]).includes('[object Object]'))delete infoCache[k]}catch(e){}
 fetch('buscador.json',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(j=>{
   if(j&&typeof j.url==='string'&&/^https:\/\/[a-z0-9.-]+\.workers\.dev$/i.test(j.url)){BUSCADOR=j.url;render();kickNames()}
 }).catch(()=>{});
@@ -349,8 +349,8 @@ const infoKey=c=>String(c).toUpperCase();
 const DAY=864e5;
 const saveInfo=()=>{const keys=Object.keys(infoCache);if(keys.length>800)keys.sort((a,b)=>infoCache[a].at-infoCache[b].at).slice(0,keys.length-800).forEach(x=>delete infoCache[x]);
   try{localStorage.setItem('escaner-info',JSON.stringify(infoCache))}catch(e){}};
-// what is already known: a full summary is kept for good, a bare list of results for an hour, "nothing found" for a week
-function known(code){const c=infoCache[infoKey(code)];if(!c)return null;const age=Date.now()-c.at;return c.none?(age<7*DAY?c:null):c.summary||age<36e5?c:null}
+// what is already known: a full summary is kept for good, a bare list of results for six hours, "nothing found" for a week
+function known(code){const c=infoCache[infoKey(code)];if(!c)return null;const age=Date.now()-c.at;return c.none?(age<7*DAY?c:null):c.summary||age<6*36e5?c:null}
 // resolves to data, {none:true} when the web has nothing, or {blocked:true} when it is worth trying again later
 function lookup(code,force){
   if(!BUSCADOR)return Promise.resolve({blocked:true,results:[]});
@@ -373,7 +373,7 @@ function infoLine(d){
 function nameFor(d){
   if(!d||d.none||d.blocked)return '';
   const s=d.summary;
-  if(!s||!(s.pieza||(s.vehiculos||[]).length))return infoLine(d).replace(/\s*[|·-]\s*(mercado\s?libre|env[ií]o gratis).*$/i,'').slice(0,160);
+  if(!s||!(s.pieza||(s.vehiculos||[]).length))return ''; // without a checked summary, better empty than wrong
   let n=[s.pieza,s.marca&&!String(s.pieza).toLowerCase().includes(String(s.marca).toLowerCase())?s.marca:''].filter(Boolean).join(' '),sep=n?' · ':'';
   for(const v of s.vehiculos||[]){if((n+sep+v).length>160)break;n+=sep+v;sep=', '}
   return n;

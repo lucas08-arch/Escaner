@@ -8,7 +8,7 @@ const CORS = {
   'Access-Control-Allow-Methods': 'GET, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type',
 };
-const CACHE_VERSION = 'v4';
+const CACHE_VERSION = 'v5';
 // first one that answers with valid JSON wins; all of them run on the free plan
 const AI_MODELS = ['@cf/google/gemma-4-26b-a4b-it', '@cf/meta/llama-3.3-70b-instruct-fp8-fast', '@cf/meta/llama-3.1-8b-instruct-fast'];
 
@@ -31,7 +31,7 @@ export default {
 
     let summary = null;
     if (matched && env.AI) {
-      try { summary = await summarize(env, code, results); } catch (e) { errors.push('ai: ' + e.message); }
+      try { summary = await summarize(env, code, results); if (!summary) matched = false; } catch (e) { errors.push('ai: ' + e.message); }
       // a barcode number often gives the part but not the vehicles: look again with the maker's own code
       const art = summary && summary.codigo;
       if (isEan && art && norm(art) !== norm(code) && norm(art).length >= 5 && !summary.vehiculos.length) {
@@ -39,7 +39,7 @@ export default {
         if (more.matched) {
           try {
             const s2 = await summarize(env, art, more.results);
-            if (s2.vehiculos.length) {
+            if (s2 && s2.vehiculos.length) {
               summary = { ...s2, pieza: summary.pieza || s2.pieza, marca: summary.marca || s2.marca, codigo: art };
               results = [...results, ...more.results].slice(0, 8);
               sources = [...new Set([...sources, ...more.sources])];
@@ -177,7 +177,7 @@ Devolvé un JSON con estas claves:
 "codigo": el código de artículo del fabricante si aparece,
 "vehiculos": lista de textos, uno por modelo de vehículo, con motor y años si aparecen (por ejemplo ["Ford EcoSport 2.0 2003-2013", "Ford Focus 1.8 2000-2005"]; sin repetir modelos, máximo 8),
 "equivalencias": otros códigos equivalentes si aparecen (máximo 6).
-Usá solamente datos que estén en los resultados y que se refieran a este código exacto, no a otros productos de la misma página. Si algo no aparece, dejalo vacío ("" o []).` },
+Usá solamente datos que estén en los resultados y que se refieran a este código exacto, no a otros productos de la misma página. Si algo no aparece, dejalo vacío ("" o []). Si los resultados no hablan de un producto con ese código (por ejemplo, son de una empresa, un documento u otra cosa), devolvé todo vacío.` },
   ];
   // the list may come back as texts or as objects ({marca, modelo, años}); always end up with plain texts
   const flat = v => clean(v && typeof v === 'object' ? Object.values(v).flat(3).filter(x => typeof x !== 'object').join(' ') : v);
@@ -194,7 +194,7 @@ Usá solamente datos que estén en los resultados y que se refieran a este códi
       const text = typeof out === 'string' ? out : out.response ?? out.choices?.[0]?.message?.content ?? '';
       const obj = typeof text === 'object' && text ? text : JSON.parse(String(text).slice(String(text).indexOf('{'), String(text).lastIndexOf('}') + 1));
       const res = { pieza: flat(obj.pieza).slice(0, 80), marca: flat(obj.marca).slice(0, 40), codigo: flat(obj.codigo).slice(0, 40), vehiculos: list2(obj.vehiculos, 8), equivalencias: list2(obj.equivalencias, 6), modelo: model };
-      if (!res.pieza && !res.vehiculos.length) throw new Error('vacío');
+      if (!res.pieza && !res.vehiculos.length) return null; // the results are not about a product with this code
       return res;
     } catch (e) { fails.push(model.split('/').pop() + ': ' + String(e.message).slice(0, 120)); }
   }
