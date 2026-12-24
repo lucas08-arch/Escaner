@@ -2,6 +2,7 @@ name = "escaner-buscar"
 main = "index.js"
 compatibility_date = "2025-11-01"
 workers_dev = true
+account_id = "c70bda3f41acf9062d5ef3e0389f5c6f"
 
 # Free Cloudflare AI, used to summarise what the search found
 [ai]
