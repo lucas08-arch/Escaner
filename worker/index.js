@@ -8,7 +8,7 @@ const CORS = {
   'Access-Control-Allow-Methods': 'GET, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type',
 };
-const CACHE_VERSION = 'v1';
+const CACHE_VERSION = 'v2';
 const AI_MODELS = ['@cf/meta/llama-3.1-8b-instruct-fast', '@cf/meta/llama-3.1-8b-instruct', '@cf/meta/llama-3.2-3b-instruct'];
 
 export default {
@@ -24,31 +24,37 @@ export default {
     const hit = await cache.match(key);
     if (hit) return json(await hit.json());
 
-    let results = [];
-    const sources = [];
     const errors = [];
-    try {
-      const ml = await mercadoLibre(code);
-      if (ml.length) { results.push(...ml); sources.push('Mercado Libre'); }
-    } catch (e) { errors.push('ml: ' + e.message); }
-    if (results.length < 3) {
-      try {
-        const dd = await duckDuckGo(code);
-        if (dd.length) { results.push(...dd); sources.push('DuckDuckGo'); }
-      } catch (e) { errors.push('ddg: ' + e.message); }
-    }
-    const seen = new Set();
-    results = results.filter(r => r.title && !seen.has(r.title.toLowerCase()) && seen.add(r.title.toLowerCase())).slice(0, 8);
+    const isEan = /^\d{8}$|^\d{12,14}$/.test(code);
+    let { results, sources, matched } = await search(code, isEan, errors);
 
     let summary = null;
-    if (results.length && env.AI) {
+    if (matched && env.AI) {
       try { summary = await summarize(env, code, results); } catch (e) { errors.push('ai: ' + e.message); }
+      // a barcode number often gives the part but not the vehicles: look again with the maker's own code
+      const art = summary && summary.codigo;
+      if (isEan && art && norm(art) !== norm(code) && norm(art).length >= 5 && !summary.vehiculos.length) {
+        const more = await search(art, false, errors);
+        if (more.matched) {
+          try {
+            const s2 = await summarize(env, art, more.results);
+            if (s2.vehiculos.length) {
+              summary = { ...s2, pieza: summary.pieza || s2.pieza, marca: summary.marca || s2.marca, codigo: art };
+              results = [...results, ...more.results].slice(0, 8);
+              sources = [...new Set([...sources, ...more.sources])];
+            }
+          } catch (e) { errors.push('ai2: ' + e.message); }
+        }
+      }
     }
 
-    const body = { code, sources, results, summary, errors, at: Date.now() };
-    if (results.length) {
+    // blocked: a source refused or failed and nothing useful came back, so it is worth trying again later
+    const blocked = !matched && errors.some(e => !e.startsWith('ai'));
+    const body = { code, matched, blocked, sources, results, summary, errors, at: Date.now() };
+    const ttl = summary ? 2592000 : matched ? 1800 : blocked ? 0 : 43200;
+    if (ttl) {
       ctx.waitUntil(cache.put(key, new Response(JSON.stringify(body), {
-        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=604800' },
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': `public, max-age=${ttl}` },
       })));
     }
     return json(body);
@@ -60,6 +66,76 @@ function json(obj, status = 200) {
 }
 
 const clean = s => String(s || '').replace(/\s+/g, ' ').trim();
+const norm = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+// Asks each source in turn until enough results really mention the code.
+async function search(code, isEan, errors) {
+  const all = [];
+  const used = new Set();
+  const want = norm(code);
+  const hits = r => norm(`${r.title} ${r.snippet || ''} ${r.url || ''}`).includes(want) || r.exact;
+  const steps = [
+    ['Mercado Libre', () => mercadoLibre(code)],
+    ...(isEan ? [['UPCitemdb', () => upcItemDb(code)]] : []),
+    ['DuckDuckGo', () => duckDuckGo(isEan ? code : code + ' repuesto aplicación')],
+    ['Bing', () => bing(isEan ? code : code + ' repuesto')],
+  ];
+  for (const [name, run] of steps) {
+    if (all.filter(hits).length >= 3) break;
+    try {
+      const got = await run();
+      if (got.length) { all.push(...got.map(r => ({ ...r, src: name }))); }
+    } catch (e) { errors.push(`${name}: ${e.message}`); }
+  }
+  const good = all.filter(hits);
+  const pick = good.length ? good : all;
+  const seen = new Set();
+  const results = pick.filter(r => {
+    const t = (r.title || '').toLowerCase();
+    if (!t || seen.has(t)) return false;
+    seen.add(t); used.add(r.src); return true;
+  }).slice(0, 8).map(({ src, exact, ...r }) => r);
+  return { results, sources: [...used], matched: good.length > 0 };
+}
+
+// ---------- barcode numbers: free public database, no key ----------
+async function upcItemDb(code) {
+  const r = await fetch(`https://api.upcitemdb.com/prod/trial/lookup?upc=${encodeURIComponent(code)}`, { headers: { Accept: 'application/json' } });
+  if (r.status === 404 || r.status === 400) return [];
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  const j = await r.json();
+  return (j.items || []).slice(0, 2).map(x => ({
+    title: clean(x.title), url: '', snippet: clean([x.brand, x.model, x.description].filter(Boolean).join(' · ')).slice(0, 300), from: 'UPCitemdb', exact: true,
+  })).filter(x => x.title);
+}
+
+// ---------- Bing ----------
+async function bing(q) {
+  const r = await fetch(`https://www.bing.com/search?q=${encodeURIComponent(q)}&setlang=es&cc=AR`, {
+    headers: { 'User-Agent': UA, Accept: 'text/html', 'Accept-Language': 'es-AR,es;q=0.9' },
+  });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  const items = [];
+  let cur = null;
+  const rw = new HTMLRewriter()
+    .on('li.b_algo', { element() { cur = { title: '', url: '', snippet: '', from: 'Web' }; items.push(cur); } })
+    .on('li.b_algo h2 a', {
+      element(e) {
+        if (!cur || cur.url) return;
+        let href = e.getAttribute('href') || '';
+        try {
+          const u = new URL(href.replace(/&amp;/g, '&')).searchParams.get('u');
+          if (u && u.startsWith('a1')) href = atob(u.slice(2).replace(/-/g, '+').replace(/_/g, '/'));
+        } catch (err) {}
+        cur.url = href;
+      },
+      text(t) { if (cur && cur.title.length < 200) cur.title += t.text; },
+    })
+    .on('li.b_algo p', { text(t) { if (cur && cur.snippet.length < 300) cur.snippet += t.text; } });
+  await rw.transform(r).text();
+  return items.map(x => ({ ...x, title: unent(clean(x.title)), snippet: unent(clean(x.snippet)) })).filter(x => x.title).slice(0, 8);
+}
+const unent = s => s.replace(/&#(\d+);/g, (m, n) => String.fromCodePoint(+n)).replace(/&quot;/g, '"').replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 
 // ---------- Mercado Libre ----------
 async function mercadoLibre(code) {
@@ -107,11 +183,11 @@ async function mercadoLibre(code) {
 }
 
 // ---------- DuckDuckGo (HTML version) ----------
-async function duckDuckGo(code) {
-  const r = await fetch(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(code + ' repuesto aplicación')}&kl=ar-es`, {
+async function duckDuckGo(q) {
+  const r = await fetch(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(q)}&kl=ar-es`, {
     headers: { 'User-Agent': UA, Accept: 'text/html', 'Accept-Language': 'es-AR,es;q=0.9' },
   });
-  if (!r.ok) throw new Error('HTTP ' + r.status);
+  if (r.status !== 200) throw new Error('HTTP ' + r.status); // 202 = it refused this request
   const items = [];
   let cur = null;
   const rw = new HTMLRewriter()
@@ -126,7 +202,7 @@ async function duckDuckGo(code) {
     .on('.result__snippet', { text(t) { if (cur && cur.snippet.length < 300) cur.snippet += t.text; } });
   await rw.transform(r).text();
   return items
-    .map(x => ({ ...x, title: clean(x.title), snippet: clean(x.snippet) }))
+    .map(x => ({ ...x, title: unent(clean(x.title)), snippet: unent(clean(x.snippet)) }))
     .filter(x => x.title && !/duckduckgo\.com\/y\.js/.test(x.url))
     .slice(0, 8);
 }

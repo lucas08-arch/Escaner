@@ -56,8 +56,14 @@ jobs:
         if: steps.chk.outputs.ok == 'true' && env.URL != ''
         run: |
           sleep 10
-          curl -s --max-time 60 "$URL/?code=BAH-0106%20DX" -o buscador-test.json || echo '{"error":"sin respuesta"}' > buscador-test.json
-          head -c 1500 buscador-test.json; echo
+          echo '[' > buscador-test.json
+          first=1
+          for c in BAH-0106DX JMS584118 316222009 7316572836088 VKBA3530 7790895000997 ZZQX99182; do
+            [ $first = 1 ] || echo ',' >> buscador-test.json; first=0
+            curl -s --retry 3 --retry-all-errors --max-time 60 "$URL/?code=$c" >> buscador-test.json || echo '{"error":"sin respuesta"}' >> buscador-test.json
+            sleep 3
+          done
+          echo ']' >> buscador-test.json
           printf '{"url":"%s"}\n' "$URL" > buscador.json
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
