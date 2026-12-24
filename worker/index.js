@@ -1,4 +1,4 @@
-// Buscador del Escáner: recibe un código, lo busca en Mercado Libre (y si hace falta en DuckDuckGo)
+// Buscador del Escáner (v1): recibe un código, lo busca en Mercado Libre (y si hace falta en DuckDuckGo)
 // y devuelve los resultados más un resumen hecho con la IA gratis de Cloudflare.
 // Todo corre en el plan gratis de Cloudflare: no usa claves ni servicios pagos.
 
