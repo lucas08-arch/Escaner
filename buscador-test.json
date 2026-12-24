@@ -1,1 +1,8 @@
-{"error":"sin respuesta"}
+[
+{"code":"BAH-0106DX","matched":false,"blocked":true,"sources":[],"results":[],"summary":null,"errors":["DuckDuckGo: HTTP 522"],"at":1798116475928},
+{"code":"JMS584118","matched":false,"blocked":true,"sources":[],"results":[],"summary":null,"errors":["DuckDuckGo: HTTP 522"],"at":1798116498928},
+{"code":"316222009","matched":false,"blocked":true,"sources":[],"results":[],"summary":null,"errors":["DuckDuckGo: HTTP 202"],"at":1798116502971},
+{"code":"7316572836088","matched":false,"blocked":true,"sources":[],"results":[],"summary":null,"errors":["UPCitemdb: HTTP 429","DuckDuckGo: HTTP 522"],"at":1798116526078},
+{"code":"VKBA3530","matched":false,"blocked":true,"sources":[],"results":[],"summary":null,"errors":["DuckDuckGo: HTTP 202"],"at":1798116529635},
+{"code":"7790895000997","matched":false,"blocked":true,"sources":[],"results":[],"summary":null,"errors":["UPCitemdb: HTTP 429","DuckDuckGo: HTTP 522"],"at":1798116552717},
+{"code":"ZZQX99182","matched":false,"blocked":true,"sources":[],"results":[],"summary":null,"errors":["DuckDuckGo: HTTP 202"],"at":1798116556309}]
