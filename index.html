@@ -101,6 +101,23 @@ input,select{font-size:16px;min-height:44px;border:1px solid var(--line);border-
 .ocr input{background:#fff;color:#10131a;border-color:#c9d6e6;flex:1 1 180px;font-weight:600;letter-spacing:.02em}
 .ocr .ok{background:#c1121f;color:#fff;border:0;font-weight:600}
 .ocr .no{background:#fff;color:#10131a;border-color:#c9d6e6}
+#hdata{display:block;font-size:15px;font-weight:600;margin-top:2px;overflow-wrap:anywhere}
+#hdata:empty{display:none}
+#hdata{cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+.info{margin-top:14px;background:#fff;color:#10131a;border-radius:12px;padding:14px;display:grid;gap:10px}
+.info h3{margin:0;font-size:20px;line-height:1.2;overflow-wrap:anywhere}
+.info dl{margin:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;font-size:15px}
+.info dt{color:#5b6270}
+.info dd{margin:0;font-weight:600;overflow-wrap:anywhere}
+.info ul{margin:0;padding:0;list-style:none;display:grid;gap:8px}
+.info li{border-top:1px solid #e3e6ec;padding-top:8px;font-size:15px}
+.info li a{color:#0b4f8a;font-weight:600;overflow-wrap:anywhere}
+.info li span{display:block;color:#5b6270;font-size:13px}
+.info .note{font-size:13px;color:#5b6270;margin:0}
+.info .row{display:flex;gap:8px;flex-wrap:wrap}
+.info .row button{flex:1}
+.info .ok{background:#c1121f;color:#fff;border:0;font-weight:600}
+.info .no{background:#fff;color:#10131a;border-color:#c9d6e6}
 </style>
 <header class="hero">
   <div class="wrap">
@@ -119,7 +136,7 @@ input,select{font-size:16px;min-height:44px;border:1px solid var(--line);border-
       <div id="live"></div>
       <div id="tbadge" class="tbadge" hidden>Leyendo texto…</div>
       <div id="hud" class="hud" hidden aria-live="assertive">
-        <div class="hc"><b id="hplus"></b><div><span id="hcode"></span><small id="hinfo"></small></div></div>
+        <div class="hc"><b id="hplus"></b><div><span id="hcode"></span><small id="hinfo"></small><span id="hdata"></span></div></div>
         <div class="hb" id="hundow"><button type="button" id="hundo">Quitar este escaneo</button></div>
         <div class="hs" id="hsrch"><span>Buscar:</span><a id="hgg" target="_blank" rel="noopener">Google</a><a id="hml" target="_blank" rel="noopener">Mercado Libre</a></div>
         <div class="hb" id="hask"><button type="button" id="hyes">Sumar</button><button type="button" id="hfix" hidden>Corregir</button><button type="button" id="hno">Descartar</button></div>
@@ -139,6 +156,7 @@ input,select{font-size:16px;min-height:44px;border:1px solid var(--line);border-
       <div class="row" id="ocrrow"><input id="ocrval" autocomplete="off" autocapitalize="characters" aria-label="Código leído"><button type="button" class="ok" id="ocrok">Agregar</button><button type="button" class="no" id="ocrno">Cancelar</button></div>
     </div>
     <div id="last" class="last" aria-live="polite"><small>Todavía no escaneaste nada. Tocá “Escaneo en vivo” o “Sacar foto del código”.</small></div>
+    <div id="info" class="info" hidden aria-live="polite"></div>
     <button type="button" id="inst" hidden>Instalar como app en el celular</button>
     <p class="ioshint" id="ioshint" hidden>Para instalarla en iPhone: tocá Compartir (el cuadrado con la flecha) y después “Agregar a inicio”.</p>
   </div>
@@ -221,6 +239,7 @@ footer p{margin:0 0 8px}
   <ul id="list"></ul>
   <p class="empty" id="empty"></p>
   <footer>
+    <p>Datos automáticos: cuando el buscador está activo, al escanear aparece debajo del código qué pieza es y en qué autos va (lo busca en Mercado Libre y lo resume una IA gratis). Si el código no tiene nombre, se lo pone solo. Tocá ese texto o “Ver datos” en la lista para ver todos los resultados con precios.</p>
     <p>Para saber de qué auto es una pieza, tocá “Google” o “Mercado Libre” apenas la escaneás (o al lado de cada código en la lista): se abre la búsqueda en el navegador. En Mercado Libre los títulos suelen decir el vehículo.</p>
     <p>Al leer un código en vivo, aparece encima de la cámara con su total; si te equivocaste, tocá “Quitar este escaneo”. Si se lee el mismo código dos veces seguidas, el aviso se pone amarillo. Con “Confirmar cada código”, nada se suma hasta que toques “Sumar”.</p>
     <p>Códigos de barras: apuntá con el código derecho y nítido. Si está oscuro usá la linterna; si está lejos o es chico, usá el zoom en lugar de acercarte demasiado (muy cerca la cámara no enfoca). En vivo, un código que queda frente a la cámara cuenta una sola vez: para sumarlo de nuevo, sacalo de cuadro un segundo y volvé a apuntar.</p>
@@ -303,6 +322,7 @@ function add(code,n,upper){
   const it=items.get(k);beep();
   const u=searchUrls(code);
   show(`<b>+${n}</b><div><span class="lc">${esc(code)}</span><small>${it.name?esc(it.name)+' · ':''}Total: ${it.qty} · ${esc(curList().name)}</small><small class="lk">Buscar: <a href="${esc(u.g)}" target="_blank" rel="noopener">Google</a> · <a href="${esc(u.ml)}" target="_blank" rel="noopener">Mercado Libre</a></small></div>`,'ok');
+  autoInfo(code,k);
   return {k,code,n,qty:it.qty,name:it.name};
 }
 
@@ -314,11 +334,82 @@ function searchUrls(code){
 }
 function setLinks(ag,am,code){const u=searchUrls(code);ag.href=u.g;am.href=u.ml}
 
+// ---------- free lookup server (Cloudflare): what part it is and which vehicles ----------
+let BUSCADOR=null,infoCache={};
+const infoReq=new Map();
+try{infoCache=JSON.parse(localStorage.getItem('escaner-info')||'{}')}catch(e){}
+fetch('buscador.json',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(j=>{
+  if(j&&typeof j.url==='string'&&/^https:\/\/[a-z0-9.-]+\.workers\.dev$/i.test(j.url)){BUSCADOR=j.url;render()}
+}).catch(()=>{});
+const infoKey=c=>String(c).toUpperCase();
+function lookup(code){
+  if(!BUSCADOR)return Promise.resolve(null);
+  const k=infoKey(code);
+  if(infoCache[k])return Promise.resolve(infoCache[k]);
+  if(infoReq.has(k))return infoReq.get(k);
+  const p=fetch(BUSCADOR+'/?code='+encodeURIComponent(code)).then(r=>r.ok?r.json():null).then(d=>{
+    if(d&&Array.isArray(d.results)&&d.results.length){
+      infoCache[k]={summary:d.summary||null,results:d.results.slice(0,8),sources:d.sources||[],at:Date.now()};
+      const keys=Object.keys(infoCache);if(keys.length>800)keys.sort((a,b)=>infoCache[a].at-infoCache[b].at).slice(0,keys.length-800).forEach(x=>delete infoCache[x]);
+      try{localStorage.setItem('escaner-info',JSON.stringify(infoCache))}catch(e){}
+      return infoCache[k];
+    }
+    return d&&Array.isArray(d.results)?{summary:null,results:[],sources:[]}:null;
+  }).catch(()=>null).finally(()=>infoReq.delete(k));
+  infoReq.set(k,p);return p;
+}
+function infoLine(d){
+  const s=d&&d.summary;
+  if(s&&(s.pieza||(s.vehiculos||[]).length))return [[s.pieza,s.marca].filter(Boolean).join(' '),(s.vehiculos||[]).slice(0,3).join(', ')].filter(Boolean).join(' · ');
+  return d&&d.results&&d.results[0]?d.results[0].title:'';
+}
+function autoInfo(code,k){
+  if(!BUSCADOR)return;
+  const mark=t=>{if(!$('#hud').hidden&&$('#hcode').textContent===code)$('#hdata').textContent=t};
+  if(!infoCache[infoKey(code)])mark('Buscando de qué es…');
+  lookup(code).then(d=>{
+    const line=infoLine(d);
+    mark(line||(d?'No encontré datos en internet':'No se pudo buscar (¿sin internet?)'));
+    const it=items.get(k);
+    if(line&&it&&!it.name)commit([[k,{...it,name:line.slice(0,90)}]],null,true);   // fill the name only if it's empty
+    const last=$('#last');if(line&&last.querySelector('.lc')&&last.querySelector('.lc').textContent===code&&!last.querySelector('.dl')){const sm=document.createElement('small');sm.className='dl';sm.textContent=line;last.querySelector('.lc').after(sm)}
+  });
+}
+const safeUrl=u=>/^https:\/\//i.test(String(u||''))?u:'';
+async function showInfo(code){
+  const box=$('#info');box.hidden=false;box.innerHTML='';
+  const h=document.createElement('h3');h.textContent='Datos de '+code;box.appendChild(h);
+  const msg=document.createElement('p');msg.className='note';msg.textContent='Buscando en internet…';box.appendChild(msg);
+  box.scrollIntoView({block:'nearest',behavior:'smooth'});
+  const d=await lookup(code);
+  msg.remove();
+  if(!d||!d.results.length){const p=document.createElement('p');p.className='note';p.textContent=d?'No encontré datos de este código. Probá buscarlo con el código del artículo (el texto grande de la etiqueta) en vez del número del código de barras.':'No se pudo buscar. Revisá la conexión a internet.';box.appendChild(p)}
+  else{
+    const s=d.summary;
+    if(s&&(s.pieza||s.marca||s.codigo||(s.vehiculos||[]).length)){
+      const dl=document.createElement('dl');
+      [['Pieza',s.pieza],['Marca',s.marca],['Código',s.codigo],['Vehículos',(s.vehiculos||[]).join(' · ')],['Equivalencias',(s.equivalencias||[]).join(', ')]].forEach(([a,b])=>{if(!b)return;const dt=document.createElement('dt');dt.textContent=a;const dd=document.createElement('dd');dd.textContent=b;dl.append(dt,dd)});
+      box.appendChild(dl);
+    }
+    const t=document.createElement('p');t.className='note';t.textContent='Encontrado en '+((d.sources||[]).join(' y ')||'internet')+':';box.appendChild(t);
+    const ul=document.createElement('ul');
+    d.results.forEach(r=>{const li=document.createElement('li');const u=safeUrl(r.url);const a=document.createElement(u?'a':'b');if(u){a.href=u;a.target='_blank';a.rel='noopener'}a.textContent=r.title;li.appendChild(a);
+      const sub=[r.price,r.snippet].filter(Boolean).join(' · ');if(sub){const sp=document.createElement('span');sp.textContent=sub;li.appendChild(sp)}ul.appendChild(li)});
+    box.appendChild(ul);
+    const n=document.createElement('p');n.className='note';n.textContent=s?'El resumen lo arma una IA a partir de estos resultados: revisalo antes de vender o montar la pieza.':'Revisá los resultados antes de vender o montar la pieza.';box.appendChild(n);
+  }
+  const row=document.createElement('div');row.className='row';
+  const line=infoLine(d);
+  if(line){const b=document.createElement('button');b.type='button';b.className='ok';b.textContent='Usar como nombre';b.onclick=()=>{const k=K(curList().id,norm(code));const it=items.get(k);if(it){commit([[k,{...it,name:line.slice(0,90)}]]);show('<small>Nombre guardado.</small>','ok')}else show('<small>Ese código no está en esta lista.</small>','bad')};row.appendChild(b)}
+  const c=document.createElement('button');c.type='button';c.className='no';c.textContent='Cerrar';c.onclick=()=>{box.hidden=true};row.appendChild(c);
+  box.appendChild(row);
+}
+
 // ---------- render ----------
 const list=$('#list');
 function rowEl(code){
   const li=document.createElement('li');li.dataset.k=code;
-  li.innerHTML='<div><span class="c"></span><input class="nm" placeholder="Nombre (opcional)" aria-label="Nombre del producto"><div class="go">Buscar: <a class="gg" target="_blank" rel="noopener">Google</a> · <a class="gm" target="_blank" rel="noopener">Mercado Libre</a></div></div><div class="q"><button type="button" class="m" aria-label="Restar uno">−</button><span class="n"></span><button type="button" class="p" aria-label="Sumar uno">+</button></div><button type="button" class="x" aria-label="Borrar este código">×</button>';
+  li.innerHTML='<div><span class="c"></span><input class="nm" placeholder="Nombre (opcional)" aria-label="Nombre del producto"><div class="go">Buscar: <a class="gg" target="_blank" rel="noopener">Google</a> · <a class="gm" target="_blank" rel="noopener">Mercado Libre</a><span class="gdw" hidden> · <a class="gd" href="#">Ver datos</a></span></div></div><div class="q"><button type="button" class="m" aria-label="Restar uno">−</button><span class="n"></span><button type="button" class="p" aria-label="Sumar uno">+</button></div><button type="button" class="x" aria-label="Borrar este código">×</button>';
   return li;
 }
 const itemsOf=id=>[...items.values()].filter(i=>i.list===id).sort((a,b)=>(b.t||0)-(a.t||0));
@@ -337,7 +428,7 @@ function render(){
     r.querySelector('.c').textContent=it.code;
     const nm=r.querySelector('.nm');if(document.activeElement!==nm&&nm.value!==(it.name||''))nm.value=it.name||'';
     r.querySelector('.n').textContent=it.qty;r.querySelector('.m').disabled=it.qty<=1;
-    setLinks(r.querySelector('.gg'),r.querySelector('.gm'),it.code);
+    setLinks(r.querySelector('.gg'),r.querySelector('.gm'),it.code);r.querySelector('.gdw').hidden=!BUSCADOR;
     if(list.children[i]!==r)list.insertBefore(r,list.children[i]||null);
   });
   old.forEach(r=>r.remove());
@@ -349,6 +440,7 @@ function render(){
   $('#xlall').hidden=ls.length<2;
 }
 list.addEventListener('click',e=>{
+  const g=e.target.closest('a.gd');if(g){e.preventDefault();showInfo(g.closest('li').dataset.k);return}
   const b=e.target.closest('button');if(!b)return;const k=K(curList().id,b.closest('li').dataset.k),p=items.get(k);if(!p)return;
   if(b.classList.contains('p'))commit([[k,{...p,qty:p.qty+1}]]);
   else if(b.classList.contains('m'))commit([[k,{...p,qty:Math.max(1,p.qty-1)}]]);
@@ -456,6 +548,7 @@ $('#confm').setAttribute('aria-pressed',String(confirmMode));
 function hud(state,code,info,plus){
   const h=$('#hud');h.className='hud';void h.offsetWidth;h.className='hud '+state;h.hidden=false;
   $('#hplus').textContent=plus||'';$('#hcode').textContent=code;$('#hinfo').textContent=info||'';
+  const ci=infoCache[infoKey(code)];$('#hdata').textContent=BUSCADOR&&(state==='ok'||state==='rep')?(ci?(infoLine(ci)||'No encontré datos en internet'):'Buscando de qué es…'):'';
   $('#hundow').hidden=!(state==='ok'||state==='rep');$('#hsrch').hidden=!(state==='ok'||state==='rep'||state==='ask');if(!$('#hsrch').hidden)setLinks($('#hgg'),$('#hml'),code);$('#hask').hidden=state!=='ask';$('#hfix').hidden=!(state==='ask'&&pendingText);
   clearTimeout(hudT);if(state!=='ask')hudT=setTimeout(()=>{h.hidden=true},state==='rep'?8000:state==='gone'?2000:7000);
 }
@@ -464,6 +557,7 @@ function liveAdd(txt){
   const again=r.code===lastAdd.code&&Date.now()-lastAdd.at<6000;lastAdd={code:r.code,at:Date.now()};hudScan=r;
   hud(again?'rep':'ok',r.code,(again?'¡Mismo código otra vez! ':'')+'Total: '+r.qty+(r.name?' · '+r.name:''),'+'+r.n);
 }
+$('#hdata').addEventListener('click',()=>{if(BUSCADOR&&$('#hdata').textContent)showInfo($('#hcode').textContent)});
 $('#hundo').onclick=()=>{
   const r=hudScan;if(!r)return;hudScan=null;lastAdd={code:'',at:0};
   const p=items.get(r.k);let left=0;if(p){left=p.qty-r.n;commit([[r.k,left>0?{...p,qty:left}:null]])}
