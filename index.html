@@ -251,7 +251,7 @@ footer p{margin:0 0 8px}
     <p>Datos automáticos: cuando el buscador está activo, al escanear aparece debajo del código qué pieza es y en qué autos va (lo busca en internet y lo resume una IA gratis). La descripción y los vehículos se escriben solos en el nombre, también en los códigos que ya tenías. Si escribís un nombre a mano, no te lo cambia; si lo borrás, lo vuelve a completar. Tocá ese texto o “Ver datos” en la lista para ver todos los resultados con precios.</p>
     <p>Para saber de qué auto es una pieza, tocá “Google” o “Mercado Libre” apenas la escaneás (o al lado de cada código en la lista): se abre la búsqueda en el navegador. En Mercado Libre los títulos suelen decir el vehículo.</p>
     <p>Al leer un código en vivo, aparece encima de la cámara con su total; si te equivocaste, tocá “Quitar este escaneo”. Si se lee el mismo código dos veces seguidas, el aviso se pone amarillo. Con “Confirmar cada código”, nada se suma hasta que toques “Sumar”.</p>
-    <p>Códigos de barras: apuntá con el código derecho y nítido. Si está oscuro usá la linterna; si está lejos o es chico, usá el zoom en lugar de acercarte demasiado (muy cerca la cámara no enfoca). En vivo, un código que queda frente a la cámara cuenta una sola vez: para sumarlo de nuevo, sacalo de cuadro un segundo y volvé a apuntar.</p>
+    <p>Códigos de barras: apuntá con el código derecho y nítido. Si está oscuro usá la linterna; si está lejos o es chico, usá el zoom en lugar de acercarte demasiado (muy cerca la cámara no enfoca). En vivo, un código que queda frente a la cámara cuenta una sola vez. Si vuelve a aparecer enseguida, te pregunta si es otra unidad en lugar de sumarla solo; después de 5 segundos fuera de cuadro lo suma directo.</p>
     <p>Etiquetas con el código de barras borroso o mal impreso: activá “Leer texto automáticamente” y apuntá al código escrito grande. Lo lee varias veces, y cuando está seguro te lo muestra para que toques “Sumar” o “Corregir”.</p>
     <p>Códigos escritos: centrá el código en el recuadro, bien derecho y nítido, y tocá “Leer código escrito”. Revisá lo que leyó antes de agregarlo. La primera vez tarda unos segundos en preparar el lector.</p>
   </footer>
@@ -260,6 +260,7 @@ footer p{margin:0 0 8px}
 
 <script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/zxing-wasm@3.1.7/dist/iife/reader/index.js"></script>
+<script src="repetidos.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script>
 {
@@ -267,7 +268,7 @@ const $=s=>document.querySelector(s);
 const LS='escaner-v2',LS1='escaner-items-v1',LSC='escaner-cur';
 const OCR_SRC='https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/tesseract.min.js';
 const use=n=>(window.claude&&claude.use)?Promise.resolve(claude.use(n)).catch(()=>null):Promise.resolve(null);
-let lists=new Map(),items=new Map(),cur='main',undo=[],db=null,dl=null,fr=null,live=null,lastCode='',lastAt=0,ocrOpen=false,confirmFn=null,lformMode='new';
+let lists=new Map(),items=new Map(),cur='main',undo=[],db=null,dl=null,fr=null,live=null,ocrOpen=false,confirmFn=null,lformMode='new';
 const syncedI={v:false},syncedL={v:false},busy=new Map();
 
 // decorative barcode
@@ -589,14 +590,29 @@ $('#foto').addEventListener('change',async e=>{
 
 // ---------- live ----------
 // both readers report here; the same code counts again only after it has been out of view for a moment
+const guard=window.crearGuardia?crearGuardia():{see:()=>'new',touch(){},clear(){}};let dup=null,lock={k:'',t:0};
+// the two readers can give the same UPC code with or without its leading zero
+const liveKey=t=>{const n=norm(t).toUpperCase();return /^0\d{12}$/.test(n)?n.slice(1):n};
+const liveForm=t=>{const n=norm(t),l=curList().id,alt=/^0\d{12}$/.test(n)?n.slice(1):/^\d{12}$/.test(n)?'0'+n:'';return alt&&!items.has(K(l,n))&&items.has(K(l,alt))?alt:alt&&n.length===13&&!items.has(K(l,n))?alt:n};
 function onLiveCode(txt){
-  if(ocrOpen||!live||pending!==null)return;
-  const now=Date.now(),same=txt===lastCode&&now-lastAt<1200;lastCode=txt;lastAt=now;if(same)return;
+  if(ocrOpen||!live)return;
+  const k=liveKey(txt),now=Date.now();
+  // a box can carry two barcodes: while the first one is still in view, the other one is not a new product
+  if(k===lock.k)lock.t=now;else if(now-lock.t<1500)return;
+  const what=guard.see(k,'bar',window.codigoFirme?codigoFirme(k):true);
+  if(what==='wait')return;
+  lock={k,t:now};if(what==='same')return;
+  if(pending!==null){if(!dup||dup===k){guard.touch(k);return}pending=null;dup=null}
+  const code=liveForm(txt),it=items.get(K(curList().id,code));
+  if(what==='again'){
+    pending=code;dup=k;beep();hud('ask',code,`Mismo código otra vez${it?` (van ${it.qty})`:''}. ¿Es otra unidad?`,'?');
+    clearTimeout(hudT);hudT=setTimeout(()=>{if(dup===k){pending=null;dup=null;$('#hud').hidden=true}},6000);return;
+  }
   if(confirmMode){
-    pending=norm(txt);beep();const it=items.get(K(curList().id,pending));
+    pending=code;beep();
     hud('ask',pending,it?`Ya hay ${it.qty} en la lista${it.name?' · '+it.name:''}. ¿Sumar ${step()}?`:`Código nuevo. ¿Sumar ${step()}?`,'?');return;
   }
-  liveAdd(txt);
+  liveAdd(code);
 }
 // the code just read, shown over the camera
 let pendingText=false,hudT=null,pending=null,confirmMode=false,lastAdd={code:'',at:0},hudScan=null;
@@ -611,7 +627,7 @@ function hud(state,code,info,plus){
 }
 function liveAdd(txt){
   const r=add(txt,step());if(!r)return;
-  const again=r.code===lastAdd.code&&Date.now()-lastAdd.at<6000;lastAdd={code:r.code,at:Date.now()};hudScan=r;
+  const again=r.code===lastAdd.code&&Date.now()-lastAdd.at<6000;lastAdd={code:r.code,at:Date.now()};hudScan=r;markRecent([r.code.toUpperCase()]);
   hud(again?'rep':'ok',r.code,(again?'¡Mismo código otra vez! ':'')+'Total: '+r.qty+(r.name?' · '+r.name:''),'+'+r.n);
 }
 $('#hdata').addEventListener('click',()=>{if(BUSCADOR&&$('#hdata').textContent)showInfo($('#hcode').textContent)});
@@ -620,8 +636,8 @@ $('#hundo').onclick=()=>{
   const p=items.get(r.k);let left=0;if(p){left=p.qty-r.n;commit([[r.k,left>0?{...p,qty:left}:null]])}
   hud('gone',r.code,left>0?'Quitado. Total: '+left:'Quitado de la lista','−'+r.n);show('<small>Quitado: '+esc(r.code)+'</small>');
 };
-$('#hyes').onclick=()=>{const c=pending;pending=null;if(pendingText)markRecent(txtCands);pendingText=false;if(c){lastCode=c;lastAt=Date.now();liveAdd(c)}};
-$('#hno').onclick=()=>{const c=pending,wasText=pendingText;pending=null;pendingText=false;if(wasText)markRecent(txtCands);lastCode=c||'';lastAt=Date.now();hud('gone',c||'','Descartado, no se sumó','')};
+$('#hyes').onclick=()=>{const c=pending;pending=null;if(pendingText)markRecent(txtCands);pendingText=false;if(c){if(dup)lastAdd={code:'',at:0};dup=null;guard.touch(liveKey(c));liveAdd(c)}};
+$('#hno').onclick=()=>{const c=pending,wasText=pendingText;pending=null;pendingText=false;if(wasText)markRecent(txtCands);dup=null;if(c)guard.touch(liveKey(c));hud('gone',c||'','Descartado, no se sumó','')};
 $('#confm').onclick=()=>{
   confirmMode=!confirmMode;$('#confm').setAttribute('aria-pressed',String(confirmMode));
   try{localStorage.setItem('escaner-confirm',confirmMode?'1':'0')}catch(e){}
@@ -641,7 +657,7 @@ function startZx(){
   },300);
 }
 function stopZx(){clearInterval(zxTimer);zxTimer=null}
-async function stopLive(){stopZx();stopTxt();try{await live.stop();live.clear()}catch(e){}live=null;pending=null;clearTimeout(hudT);$('#hud').hidden=true;$('#camwrap').hidden=true;$('#readtxt').hidden=true;$('#camctl').hidden=true;$('#vivo').textContent='Escaneo en vivo'}
+async function stopLive(){stopZx();stopTxt();try{await live.stop();live.clear()}catch(e){}live=null;pending=null;dup=null;guard.clear();clearTimeout(hudT);$('#hud').hidden=true;$('#camwrap').hidden=true;$('#readtxt').hidden=true;$('#camctl').hidden=true;$('#vivo').textContent='Escaneo en vivo'}
 // torch and zoom, shown only when this phone's camera offers them
 let torchF=null,zoomF=null;
 function camControls(){

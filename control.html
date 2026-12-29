@@ -203,6 +203,7 @@ footer{color:var(--mute);font-size:13px;padding:22px 0 40px}
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js" defer></script>
 <script src="https://cdn.jsdelivr.net/npm/zxing-wasm@3.1.7/dist/iife/reader/index.js"></script>
+<script src="repetidos.js"></script>
 <script src="factura-lector.js"></script>
 <script>
 {
@@ -264,7 +265,7 @@ function count(line,src){ // src: how it was read, for the message
   const n=db.byLine?line.qty-line.got:1;
   change(()=>{line.got+=n},line);tune([1250],.09);try{navigator.vibrate&&navigator.vibrate(60)}catch(e){}
   const btn=[['Quitar',()=>{undoOne();hud('gone',line.code,'Quitado')}]];
-  if(!full(line))btn.push([`Vinieron las ${line.qty}`,()=>{change(()=>{line.got=line.qty},line);hud('',line.code,`✓ ${line.qty} de ${line.qty}`)}]);
+  if(!full(line))btn.push(['Sumar otra',()=>{guard.touch('l'+norm(line.code),src==='text'?'text':'bar');count(line,src)}],[`Vinieron las ${line.qty}`,()=>{change(()=>{line.got=line.qty},line);hud('',line.code,`✓ ${line.qty} de ${line.qty}`)}]);
   hud('',line.code,`${full(line)?'✓ Completo · ':''}${line.got} de ${line.qty}${line.desc?' · '+line.desc:''}`,btn);
 }
 function addExtra(code){change(()=>{const e=inv.extra.find(x=>norm(x.code)===norm(code));e?e.n++:inv.extra.push({code,n:1})})}
@@ -278,20 +279,24 @@ function hud(cls,code,info,btns){
   if(!stream){say(code+' · '+info,cls==='warn');return}
   const h=$('#hud');h.className='hud '+cls;h.hidden=false;$('#hcode').textContent=code;$('#hinfo').textContent=info;
   const b=$('#hbtn');b.innerHTML='';(btns||[]).forEach(([t,f])=>{const x=el('button','',t);x.type='button';x.onclick=f;b.appendChild(x)});b.hidden=!(btns&&btns.length);
-  clearTimeout(hudT);hudT=setTimeout(()=>{h.hidden=true},cls==='gone'?2000:cls==='warn'?7000:6000);
+  clearTimeout(hudT);hudT=setTimeout(()=>{h.hidden=true},cls==='gone'&&!(btns&&btns.length)?2000:cls==='warn'?7000:6000);
 }
 function say(t,bad){const m=$('#msg');m.hidden=false;m.textContent=t;m.className='msg'+(bad?' bad':'')}
 
-// a box left in front of the camera counts once; the text reader is slower, so it needs a longer gap
-const seen=new Map();
+const guard=crearGuardia();let lineT=0;
 function read(code,src){
-  if(!inv||asking)return;
+  if(!inv)return;
   code=String(code).trim();if(!code)return;
-  const line=match(code),key=line?'l'+norm(line.code):'c'+norm(code),now=Date.now(),s=seen.get(key);
-  const gap=s&&s.src==='bar'&&src==='bar'?1200:6000,again=s&&now-s.t<gap;
-  seen.set(key,{t:now,src:again?s.src:src});
-  if(again)return;
-  line?count(line,src):askFor(code);
+  const line=match(code),now=Date.now();
+  if(line)lineT=now;else if(src==='bar'&&!asking&&now-lineT<1500)return; // second barcode on a box already recognised
+  if(asking&&line&&hint!==line.id){hint=line.id;options()}
+  const key=line?'l'+norm(line.code):'c'+norm(code),what=guard.see(key,src,src==='text'||!!line||codigoFirme(norm(code)));
+  if(asking||what==='wait')return;
+  if(what==='new'){line?count(line,src):askFor(code);return}
+  if(!line||full(line)||!stream)return;
+  const more=[['Sumar otra',()=>{guard.touch(key,src);count(line,src)}]];
+  if(what==='again'){tune([700],.07);hud('warn',line.code,`Mismo código otra vez. Van ${line.got} de ${line.qty}. ¿Es otra unidad?`,more)}
+  else if(src==='text'&&$('#hud').hidden)hud('gone',line.code,`Esta ya la conté. Van ${line.got} de ${line.qty}.`,more);
 }
 
 // ---------- code that is not on the invoice ----------
@@ -311,11 +316,11 @@ function options(){
   o.innerHTML='';
   inv.lines.filter(l=>!raw||norm(l.code).includes(q||'\u0000')||(l.desc||'').toLowerCase().includes(raw)).map(l=>({l,d:near(l),h:hint&&hint===l.id})).sort((a,b)=>b.h-a.h||full(a.l)-full(b.l)||a.d-b.d).forEach(({l,d,h})=>{
     const b=el('button',h||d<=.34?'sug':'');b.type='button';b.append(el('b','',l.code),el('small','',`${l.desc||''}${l.desc?' · ':''}${l.got} de ${l.qty}${h?' · es lo que leí en la etiqueta':''}`));
-    b.onclick=()=>{const c=asking;endAsk();db.alias[norm(c)]=norm(l.code);save();seen.set('l'+norm(l.code),{t:Date.now(),src:'text'});count(l,'bar')};o.appendChild(b)});
+    b.onclick=()=>{const c=asking;endAsk();db.alias[norm(c)]=norm(l.code);save();guard.touch('l'+norm(l.code),'text');count(l,'bar')};o.appendChild(b)});
   if(!o.children.length)o.append(el('p','mute','Ningún renglón coincide.'));
 }
 $('#askq').addEventListener('input',options);
-function endAsk(){if(asking)seen.set('c'+norm(asking),{t:Date.now(),src:'text'});const was=asking;asking=null;hint=null;$('#ask').hidden=true;if(was&&stream)$('#camwrap').scrollIntoView({block:'center',behavior:'smooth'})}
+function endAsk(){if(asking)guard.touch('c'+norm(asking),'text');const was=asking;asking=null;hint=null;$('#ask').hidden=true;if(was&&stream)$('#camwrap').scrollIntoView({block:'center',behavior:'smooth'})}
 $('#askx').onclick=()=>{const c=asking;endAsk();addExtra(c);hud('gone',c,'Anotado como sobrante')};
 $('#aski').onclick=()=>endAsk();
 
@@ -323,7 +328,8 @@ $('#aski').onclick=()=>endAsk();
 let stream=null,loop=null,zxP=null,wake=null;
 function zx(){if(!window.ZXingWASM)return null;return zxP||(zxP=Promise.resolve(ZXingWASM.prepareZXingModule({overrides:{locateFile:(f,p)=>f.endsWith('.wasm')?ZX_WASM+f:p+f},fireImmediately:true})).catch(()=>{zxP=null}))}
 async function zxRead(x){if(!window.ZXingWASM)return null;try{await zx();const r=await ZXingWASM.readBarcodes(x,{tryHarder:true,maxNumberOfSymbols:1});const h=r.find(v=>v.isValid&&v.text);return h?h.text:null}catch(e){return null}}
-$('#vivo').onclick=()=>stream?stopLive():startLive();
+let opening=false;
+$('#vivo').onclick=async()=>{if(opening)return;if(stream){stopLive();return}opening=true;try{await startLive()}finally{opening=false}};
 async function startLive(){
   if(!window.ZXingWASM){say('No cargó el lector de códigos. Revisá la conexión y recargá la página.',true);return}
   try{stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:'environment',width:{ideal:1920},height:{ideal:1080}}})}
@@ -435,7 +441,7 @@ $('#xl').onclick=()=>{
   const a=el('a');a.href=URL.createObjectURL(new Blob([XLSX.write(wb,{bookType:'xlsx',type:'array'})],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));a.download='Control '+inv.name.replace(/[^\p{L}\p{N} ._-]/gu,'').trim()+'.xlsx';document.body.appendChild(a);a.click();a.remove();
 };
 function view(v){['home','edit','ctl'].forEach(k=>$('#v-'+k).hidden=k!==v);$('#live-head').hidden=v!=='ctl';$('#sub').hidden=v==='ctl';$('#title').textContent=v==='ctl'?inv.name:'Control de facturas';$('#conf').hidden=true;window.scrollTo(0,0)}
-function open(i){inv=i;undo=[];lastHit='';seen.clear();tab='falta';$('#rep').hidden=true;$('#msg').hidden=true;endAsk();const t=totals(i);wasFull=t.n>0&&t.ok===t.n;view('ctl');render();history.state!=='in'&&history.pushState('in','')}
+function open(i){inv=i;undo=[];lastHit='';guard.clear();tab='falta';$('#rep').hidden=true;$('#msg').hidden=true;endAsk();const t=totals(i);wasFull=t.n>0&&t.ok===t.n;view('ctl');render();history.state!=='in'&&history.pushState('in','')}
 function home(){stopLive();endAsk();inv=null;draft=null;view('home');list()}
 $('#back').onclick=$('#dback').onclick=home;
 window.addEventListener('popstate',()=>{if(inv||draft)home()});
