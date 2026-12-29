@@ -296,7 +296,7 @@ function read(code,src){
   if(!line||full(line)||!stream)return;
   const more=[['Sumar otra',()=>{guard.touch(key,src);count(line,src)}]];
   if(what==='again'){tune([700],.07);hud('warn',line.code,`Mismo código otra vez. Van ${line.got} de ${line.qty}. ¿Es otra unidad?`,more)}
-  else if(src==='text'&&$('#hud').hidden)hud('gone',line.code,`Esta ya la conté. Van ${line.got} de ${line.qty}.`,more);
+  else if($('#hud').hidden)hud('gone',line.code,`Esta ya la conté. Van ${line.got} de ${line.qty}.`,more);
 }
 
 // ---------- code that is not on the invoice ----------
@@ -316,7 +316,7 @@ function options(){
   o.innerHTML='';
   inv.lines.filter(l=>!raw||norm(l.code).includes(q||'\u0000')||(l.desc||'').toLowerCase().includes(raw)).map(l=>({l,d:near(l),h:hint&&hint===l.id})).sort((a,b)=>b.h-a.h||full(a.l)-full(b.l)||a.d-b.d).forEach(({l,d,h})=>{
     const b=el('button',h||d<=.34?'sug':'');b.type='button';b.append(el('b','',l.code),el('small','',`${l.desc||''}${l.desc?' · ':''}${l.got} de ${l.qty}${h?' · es lo que leí en la etiqueta':''}`));
-    b.onclick=()=>{const c=asking;endAsk();db.alias[norm(c)]=norm(l.code);save();guard.touch('l'+norm(l.code),'text');count(l,'bar')};o.appendChild(b)});
+    b.onclick=()=>{const c=asking;endAsk();db.alias[norm(c)]=norm(l.code);save();guard.touch('l'+norm(l.code),'bar');count(l,'bar')};o.appendChild(b)});
   if(!o.children.length)o.append(el('p','mute','Ningún renglón coincide.'));
 }
 $('#askq').addEventListener('input',options);

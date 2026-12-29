@@ -1,7 +1,7 @@
 // Offline support for the Escáner app.
 // The page itself is fetched from the network first (so updates arrive), with the saved copy as fallback.
 // Libraries and fonts come from versioned CDN URLs, so a saved copy is used directly.
-const CACHE = 'escaner-v12';
+const CACHE = 'escaner-v13';
 const CORE = ['./', './index.html', './control.html', './factura-lector.js', './repetidos.js', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png'];
 const CDN = /^https:\/\/(cdn\.jsdelivr\.net|cdnjs\.cloudflare\.com|fonts\.googleapis\.com|fonts\.gstatic\.com)\//;
 
