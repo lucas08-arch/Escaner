@@ -1,0 +1,530 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Control de facturas</title>
+<meta name="theme-color" content="#0b4f8a">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0f1217);--ink:light-dark(#10131a,#e9edf3);--mute:light-dark(#5b6270,#9ba4b3);--line:light-dark(#e3e6ec,#262c36);--card:light-dark(#f4f6f9,#161b23);--blue:light-dark(#0b4f8a,#0d3459);--link:light-dark(#0b4f8a,#7fb3e6);--red:light-dark(#c1121f,#ff5a63);--ok:light-dark(#1d6f42,#4cc38a);--okbg:light-dark(#e8f5ee,#12281d);--warn:light-dark(#8a5a00,#ffd54a);--warnbg:light-dark(#fff6dc,#2b2410)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Literata,Georgia,serif;overflow-x:clip;font-variant-numeric:tabular-nums}
+.wrap{max-width:760px;margin:0 auto;padding:0 16px}
+button,input,select{font:inherit;color:inherit}
+button,.btn{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card);padding:0 16px;cursor:pointer}
+button:disabled{opacity:.35;cursor:default}
+input,select{font-size:16px;min-height:44px;border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:0 12px;width:100%}
+[hidden]{display:none!important}
+:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+h2{font-size:24px;line-height:1.15;margin:22px 0 8px;font-weight:600;overflow-wrap:anywhere}
+.mute{color:var(--mute);font-size:14px;margin:0 0 10px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.main{background:var(--red);color:#fff;border:0;font-weight:600}
+:root .main{background:#c1121f}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+.hero{background:var(--blue);color:#fff;padding:calc(14px + env(safe-area-inset-top)) 0 20px}
+.nav{display:flex;gap:6px;margin:0 0 16px;background:#ffffff1a;border-radius:12px;padding:4px}
+.nav a{flex:1;text-align:center;padding:9px 8px;border-radius:9px;color:#fff;text-decoration:none;font-weight:600;font-size:15px}
+.nav a[aria-current]{background:#fff;color:#0b4f8a}
+.hero h1{font-size:clamp(28px,7.5vw,42px);line-height:1.08;font-weight:600;margin:0 0 6px;overflow-wrap:anywhere}
+.hero p{margin:0;color:#d7e4f2}
+.bar{height:12px;border-radius:99px;background:#ffffff26;overflow:hidden;margin:12px 0 6px}
+.bar i{display:block;height:100%;background:#5fd89b;width:0;transition:width .3s}
+.scan{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
+.scan button,.scan label{display:flex;align-items:center;justify-content:center;min-height:54px;border-radius:12px;font-weight:600;text-align:center;cursor:pointer;padding:0 10px}
+.scan button{background:#c1121f;color:#fff;border:0}
+.scan label{border:2px solid #fff6;color:#fff}
+.file{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+
+#camwrap{position:relative;margin-top:14px;border-radius:12px;overflow:hidden;background:#000;min-height:220px}
+#camwrap video{width:100%;min-height:min(360px,52vh);max-height:60vh;object-fit:cover;display:block}
+.aim{position:absolute;inset:14% 6% 30%;border:2px solid #ffffffb0;border-radius:12px;pointer-events:none}
+.tb{position:absolute;top:8px;left:8px;background:#10131acc;color:#fff;font-size:13px;padding:4px 10px;border-radius:99px}
+.hud{position:absolute;left:8px;right:8px;bottom:8px;border-radius:12px;padding:10px 12px;color:#fff;background:#1d6f42;display:grid;gap:8px;box-shadow:0 4px 18px #0006}
+.hud.warn{background:#ffd54a;color:#10131a}
+.hud.gone{background:#2b313c}
+.hud b{font-size:22px;line-height:1.15;overflow-wrap:anywhere;display:block}
+.hud small{font-size:14px;display:block}
+.hud .row button{flex:1;background:#ffffff2b;border:1px solid currentColor;color:inherit;font-weight:600;padding:0 8px}
+.ctl{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.ctl button{background:transparent;color:#fff;border:2px solid #fff6;font-weight:600;font-size:15px;padding:0 12px}
+.ctl button[aria-pressed=true]{background:#ffd54a;border-color:#ffd54a;color:#10131a}
+.ctl label{flex:1 1 160px;display:flex;align-items:center;gap:8px;font-size:14px}
+.ctl input{min-height:44px;padding:0;border:0;background:transparent;accent-color:#ff5a63}
+.msg{margin-top:12px;border-radius:12px;background:#ffffff14;padding:10px 14px;font-size:15px}
+.msg.bad{background:#c1121f59}
+
+.ask{border:2px solid var(--warn);background:var(--warnbg);border-radius:12px;padding:14px;margin-top:16px;display:grid;gap:10px}
+.ask h3{margin:0;font-size:19px;line-height:1.25;overflow-wrap:anywhere}
+.opts{display:grid;grid-auto-rows:max-content;gap:8px;max-height:46vh;overflow:auto}
+.opts button{display:block;height:auto;width:100%;text-align:left;background:var(--bg);padding:9px 12px}
+.opts button b{display:block;overflow-wrap:anywhere}
+.opts button small{color:var(--mute);display:block;font-size:14px;line-height:1.3}
+.opts button.sug{border:2px solid var(--ok)}
+
+.done{background:#1d6f42;color:#fff;border-radius:14px;padding:18px;margin-top:16px;display:grid;gap:8px}
+.done b{font-size:26px;line-height:1.15}
+.done button{background:#fff;color:#1d6f42;border:0;font-weight:600}
+
+.tabs{display:flex;gap:6px;margin:18px 0 6px;overflow-x:auto}
+.tabs button{flex:1 0 auto;font-weight:600;padding:0 12px}
+.tabs button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+ul.l{list-style:none;margin:0;padding:0}
+.l li{border-bottom:1px solid var(--line);padding:12px 0;display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:4px 12px;align-items:center}
+.l .ck{width:44px;height:44px;padding:0;border-radius:50%;border:2px solid var(--line);background:var(--bg);font-size:22px;font-weight:600;line-height:1;color:var(--mute)}
+.l li.full .ck{background:#1d6f42;border-color:#1d6f42;color:#fff}
+.l li.part .ck{border-color:var(--warn);color:var(--warn)}
+.l li.hit{background:var(--okbg);animation:hit 1.2s}
+@keyframes hit{from{background:#5fd89b}}
+.l .cd{font-weight:600;overflow-wrap:anywhere}
+.l li.full .cd{color:var(--ok)}
+.l .ds{grid-column:2/-1;font-size:14px;color:var(--mute);line-height:1.35}
+.l .qt{display:flex;align-items:center;gap:2px}
+.l .qt button{width:40px;padding:0;font-size:20px}
+.l .qt span{min-width:4.2em;text-align:center;font-weight:600;font-size:17px;white-space:nowrap}
+.empty{color:var(--mute);padding:14px 0}
+
+.inv{display:grid;gap:10px;margin:0 0 10px}
+.inv li{list-style:none;border:1px solid var(--line);border-radius:12px;padding:12px 14px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;align-items:center;cursor:pointer}
+.inv b{overflow-wrap:anywhere}
+.inv small{color:var(--mute);grid-column:1}
+.inv .x{grid-row:1/3;grid-column:2;width:44px;padding:0;color:var(--red);font-size:20px;background:transparent}
+.inv .ok{color:var(--ok);font-weight:600}
+.big{display:grid;gap:10px;margin:18px 0}
+.big label,.big button{display:flex;align-items:center;justify-content:center;min-height:58px;border-radius:12px;font-weight:600;cursor:pointer;text-align:center;border:1px solid var(--line);background:var(--card);padding:0 14px}
+.big .main{background:#c1121f;color:#fff;border:0}
+.prog{background:var(--card);border-radius:12px;padding:14px;margin:14px 0}
+.prog .bar{background:var(--line)}
+.prog .bar i{background:#1d6f42}
+
+.note{border-radius:12px;padding:10px 14px;margin:10px 0;font-size:15px;background:var(--card)}
+.note.g{background:var(--okbg);color:var(--ok);font-weight:600}
+.note.w{background:var(--warnbg);color:var(--warn)}
+.pic{width:100%;max-height:300px;object-fit:contain;object-position:top;border-radius:10px;border:1px solid var(--line);background:#888}
+.pic.z{max-height:none}
+.ed li{border-bottom:1px solid var(--line);padding:12px 0;display:grid;grid-template-columns:70px minmax(0,1fr) 44px;gap:8px;align-items:center}
+.ed li.d{background:var(--warnbg);margin:0 -10px;padding:12px 10px;border-radius:10px}
+.ed .q{text-align:center;font-weight:600;padding:0 4px}
+.ed .c{font-weight:600}
+.ed .s{grid-column:1/-1;min-height:38px;font-size:15px;border-style:dashed}
+.ed img{grid-column:1/-1;width:100%;border-radius:6px;display:block}
+.ed .why{grid-column:1/-1;font-size:14px;color:var(--warn)}
+.ed .x{width:44px;padding:0;color:var(--red);font-size:20px;background:transparent}
+.stick{position:sticky;bottom:0;background:var(--bg);padding:12px 0 calc(14px + env(safe-area-inset-bottom));border-top:1px solid var(--line)}
+.stick button{width:100%;min-height:54px}
+.conf{display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:var(--warnbg);border-radius:12px;padding:10px 12px;margin:12px 0}
+textarea{width:100%;height:150px;font:14px/1.4 Literata,serif;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:8px}
+footer{color:var(--mute);font-size:13px;padding:22px 0 40px}
+</style>
+</head>
+<body>
+
+<header class="hero"><div class="wrap">
+  <nav class="nav" aria-label="Secciones"><a href="./">Escáner de listas</a><a href="control.html" aria-current="page">Control de facturas</a></nav>
+  <h1 id="title">Control de facturas</h1>
+  <p id="sub">Subí la factura, escaneá lo que llegó y mirá qué falta.</p>
+  <div id="live-head" hidden>
+    <div class="bar"><i id="pbar"></i></div>
+    <p id="ptext"></p>
+    <div class="scan"><button type="button" id="vivo">Escanear en vivo</button><label for="foto">Foto del código<input id="foto" class="file" type="file" accept="image/*" capture="environment"></label></div>
+    <div id="camwrap" hidden>
+      <video id="video" playsinline muted autoplay></video><div class="aim"></div><span class="tb" id="tb" hidden></span>
+      <div class="hud" id="hud" hidden aria-live="assertive"><div><b id="hcode"></b><small id="hinfo"></small></div><div class="row" id="hbtn"></div></div>
+    </div>
+    <div class="ctl">
+      <button type="button" id="unit" aria-pressed="false"></button>
+      <button type="button" id="txt" aria-pressed="false">Leer también el código escrito</button>
+      <button type="button" id="torch" aria-pressed="false" hidden>Linterna</button>
+      <label id="zoomw" hidden>Zoom<input type="range" id="zoom" aria-label="Zoom"></label>
+    </div>
+    <div class="msg" id="msg" aria-live="polite" hidden></div>
+  </div>
+</div></header>
+
+<main class="wrap">
+  <!-- 1. invoices -->
+  <section id="v-home">
+    <div class="big">
+      <label class="main" for="cam">Sacar foto de la factura<input id="cam" class="file" type="file" accept="image/*" capture="environment"></label>
+      <label for="files">Elegir foto o PDF<input id="files" class="file" type="file" accept="image/*,application/pdf" multiple></label>
+      <button type="button" id="byhand">Cargar los códigos a mano</button>
+    </div>
+    <div class="prog" id="prog" hidden><b id="progt">Leyendo la factura…</b><div class="bar"><i id="progb"></i></div><p class="mute" style="margin:0">La foto se lee en este celular, no se manda a ningún lado.</p></div>
+    <div class="note w" id="herr" hidden></div>
+    <h2 id="invh">Tus facturas</h2>
+    <ul class="inv" id="invs" style="padding:0"></ul>
+    <p class="empty" id="noinv">Todavía no cargaste ninguna. Sacale una foto a la factura completa, derecha y con buena luz.</p>
+  </section>
+
+  <!-- 2. review -->
+  <section id="v-edit" hidden>
+    <h2>Revisá los renglones</h2>
+    <p class="mute">Compará con la factura y corregí lo que haga falta. Lo marcado en amarillo es lo que conviene mirar.</p>
+    <div id="check"></div>
+    <div id="pics"></div>
+    <label class="mute" for="iname">Nombre de la factura</label>
+    <input id="iname" autocomplete="off">
+    <ul class="l ed" id="erows" style="margin-top:12px"></ul>
+    <div class="row" style="margin:14px 0"><button type="button" id="addrow">+ Agregar renglón</button><label class="btn" for="more" style="display:flex;align-items:center">+ Otra hoja<input id="more" class="file" type="file" accept="image/*,application/pdf" multiple></label><button type="button" id="ecancel">Cancelar</button></div>
+    <div class="stick"><button type="button" class="main" id="start">Empezar a controlar</button></div>
+  </section>
+
+  <!-- 3. control -->
+  <section id="v-ctl" hidden>
+    <div class="ask" id="ask" hidden aria-live="polite"><h3 id="askt"></h3><p class="mute" id="askm" style="margin:0"></p><input id="askq" type="search" placeholder="Buscar en la factura" aria-label="Buscar renglón"><div class="opts" id="opts"></div><div class="row"><button type="button" id="askx">No está en la factura (sobra)</button><button type="button" id="aski">Ignorar</button></div></div>
+    <div class="done" id="done" hidden><b>✓ Factura completa</b><span id="donet"></span><button type="button" id="dback">Volver a las facturas</button></div>
+    <form id="manual" class="row" style="margin-top:16px"><input id="code" autocomplete="off" autocapitalize="characters" placeholder="Escribir un código" aria-label="Código a mano" style="flex:1"><button type="submit">Tildar</button></form>
+    <div class="tabs" id="tabs"></div>
+    <ul class="l" id="lines"></ul>
+    <p class="empty" id="lempty"></p>
+    <div id="extrab" hidden><h2>Vino y no está en la factura</h2><ul class="l" id="extra"></ul></div>
+    <div class="row" style="margin:18px 0 6px">
+      <button type="button" class="main" id="report">Ver qué falta</button>
+      <button type="button" id="undo" disabled>Deshacer</button>
+      <button type="button" id="xl">Descargar Excel</button>
+      <button type="button" id="edit">Editar factura</button>
+      <button type="button" id="back">Otras facturas</button>
+    </div>
+    <div id="rep" hidden><h2>Resumen</h2><textarea id="rtext" readonly></textarea><div class="row" style="margin-top:8px"><button type="button" id="rcopy">Copiar</button><a class="btn" id="rwa" target="_blank" rel="noopener" style="display:flex;align-items:center;text-decoration:none;color:inherit">Mandar por WhatsApp</a></div></div>
+  </section>
+  <div class="conf" id="conf" hidden><span id="conft"></span><button type="button" class="main" id="cy">Sí, borrar</button><button type="button" id="cn">Cancelar</button></div>
+  <footer>Las facturas y lo tildado quedan guardados en este celular. No se mezclan con las listas del escáner.</footer>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js" defer></script>
+<script src="https://cdn.jsdelivr.net/npm/zxing-wasm@3.1.7/dist/iife/reader/index.js"></script>
+<script src="factura-lector.js"></script>
+<script>
+{
+const $=s=>document.querySelector(s),el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+const LS='escaner-facturas-v1';
+const OCR_SRC='https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/tesseract.min.js';
+const PDF_SRC='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js',PDF_WORKER='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+const ZX_WASM='https://cdn.jsdelivr.net/npm/zxing-wasm@3.1.7/dist/reader/';
+
+// ---------- data ----------
+// invoice: {id,name,t,lines:[{id,code,qty,desc,got}],extra:[{code,n}]}   alias: {scanned code: code on the invoice}
+let db={invs:[],alias:{},byLine:false,text:true};
+try{const j=JSON.parse(localStorage.getItem(LS)||'null');if(j&&Array.isArray(j.invs))db=Object.assign(db,j)}catch(e){}
+const save=()=>{try{localStorage.setItem(LS,JSON.stringify(db))}catch(e){}};
+let inv=null,undo=[],tab='falta',lastHit='';
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const full=l=>l.got>=l.qty;
+const totals=i=>({n:i.lines.length,ok:i.lines.filter(full).length,u:i.lines.reduce((s,l)=>s+l.qty,0),g:i.lines.reduce((s,l)=>s+Math.min(l.got,l.qty),0)});
+
+// ---------- matching a scanned code with an invoice line ----------
+const norm=s=>String(s||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+const canon=s=>norm(s).replace(/[OQ]/g,'0').replace(/[IL]/g,'1').replace(/S/g,'5').replace(/B/g,'8').replace(/Z/g,'2');
+const isEan=s=>/^\d{8}$|^\d{12,14}$/.test(s);
+// "KAU-CH-BS007" is often printed on the box without the supplier's prefix: CH-BS007, BS007
+const tails=c=>{const p=String(c).toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean),o=[];for(let i=1;i<p.length;i++){const t=p.slice(i).join('');if(t.length>=4&&/\d/.test(t))o.push(t)}return o};
+function pick(ls){ // one line, or several lines of the same code (first one still open)
+  if(!ls.length)return null;
+  if(new Set(ls.map(l=>norm(l.code))).size>1)return null;
+  return ls.find(l=>!full(l))||ls[0];
+}
+function match(code){
+  const n=norm(code);if(!n)return null;const L=inv.lines,al=db.alias[n];
+  if(al){const r=pick(L.filter(l=>norm(l.code)===al));if(r)return r}
+  let r=pick(L.filter(l=>norm(l.code)===n));if(r)return r;
+  if(isEan(n))return null;
+  r=pick(L.filter(l=>canon(l.code)===canon(n)));if(r)return r;
+  const st=tails(code);
+  r=pick(L.filter(l=>tails(l.code).includes(n)||st.includes(norm(l.code))));if(r)return r;
+  if(n.length>=4)r=pick(L.filter(l=>tails(l.code).some(t=>canon(t)===canon(n))));
+  if(r)return r;
+  // a QR or long barcode that carries the code among other data
+  if(n.length>8){const parts=String(code).toUpperCase().split(/[^A-Z0-9\-]+/).filter(x=>norm(x).length>=5&&norm(x)!==n);const hits=parts.map(x=>pick(L.filter(l=>norm(l.code)===norm(x)))).filter(Boolean);if(hits.length)return pick(hits)}
+  return null;
+}
+function dist(a,b){const d=Array.from({length:b.length+1},(_,i)=>i);for(let i=1;i<=a.length;i++){let p=d[0];d[0]=i;for(let j=1;j<=b.length;j++){const t=d[j];d[j]=Math.min(d[j]+1,d[j-1]+1,p+(a[i-1]===b[j-1]?0:1));p=t}}return d[b.length]}
+
+// ---------- counting ----------
+const snap=()=>{undo.push(JSON.stringify({l:inv.lines,x:inv.extra,a:db.alias}));if(undo.length>60)undo.shift()};
+let wasFull=false;
+function change(fn,line){snap();fn();inv.t=Date.now();lastHit=line?line.id:'';save();render();finish()}
+function finish(){
+  const t=totals(inv),f=t.n>0&&t.ok===t.n;
+  if(f&&!wasFull){wasFull=true;tune([880,1175,1568],.14);try{navigator.vibrate&&navigator.vibrate([120,60,120,60,250])}catch(e){}stopLive();$('#done').scrollIntoView({block:'center',behavior:'smooth'})}
+  wasFull=f;
+}
+function count(line,src){ // src: how it was read, for the message
+  if(full(line)){tune([330,330],.12);
+    hud('warn',line.code,line.qty>1?`Ya estaban las ${line.qty} de la factura.`:'Ya estaba tildado.',[['Vino de más',()=>{addExtra(line.code);hud('gone',line.code,'Anotado como sobrante')}]]);return}
+  const n=db.byLine?line.qty-line.got:1;
+  change(()=>{line.got+=n},line);tune([1250],.09);try{navigator.vibrate&&navigator.vibrate(60)}catch(e){}
+  const btn=[['Quitar',()=>{undoOne();hud('gone',line.code,'Quitado')}]];
+  if(!full(line))btn.push([`Vinieron las ${line.qty}`,()=>{change(()=>{line.got=line.qty},line);hud('',line.code,`✓ ${line.qty} de ${line.qty}`)}]);
+  hud('',line.code,`${full(line)?'✓ Completo · ':''}${line.got} de ${line.qty}${line.desc?' · '+line.desc:''}`,btn);
+}
+function addExtra(code){change(()=>{const e=inv.extra.find(x=>norm(x.code)===norm(code));e?e.n++:inv.extra.push({code,n:1})})}
+function undoOne(){const u=undo.pop();if(!u)return;const j=JSON.parse(u);inv.lines=j.l;inv.extra=j.x;db.alias=j.a;wasFull=false;save();render();const t=totals(inv);wasFull=t.ok===t.n}
+$('#undo').onclick=()=>{undoOne();say('Deshecho.')};
+
+let ac=null;
+function tune(fs,d){try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();ac.resume&&ac.resume();fs.forEach((f,i)=>{const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime+i*(d+.04);o.frequency.value=f;g.gain.value=.09;o.connect(g).connect(ac.destination);o.start(t);o.stop(t+d)})}catch(e){}}
+let hudT=null;
+function hud(cls,code,info,btns){
+  if(!stream){say(code+' · '+info,cls==='warn');return}
+  const h=$('#hud');h.className='hud '+cls;h.hidden=false;$('#hcode').textContent=code;$('#hinfo').textContent=info;
+  const b=$('#hbtn');b.innerHTML='';(btns||[]).forEach(([t,f])=>{const x=el('button','',t);x.type='button';x.onclick=f;b.appendChild(x)});b.hidden=!(btns&&btns.length);
+  clearTimeout(hudT);hudT=setTimeout(()=>{h.hidden=true},cls==='gone'?2000:cls==='warn'?7000:6000);
+}
+function say(t,bad){const m=$('#msg');m.hidden=false;m.textContent=t;m.className='msg'+(bad?' bad':'')}
+
+// a box left in front of the camera counts once; the text reader is slower, so it needs a longer gap
+const seen=new Map();
+function read(code,src){
+  if(!inv||asking)return;
+  code=String(code).trim();if(!code)return;
+  const line=match(code),key=line?'l'+norm(line.code):'c'+norm(code),now=Date.now(),s=seen.get(key);
+  const gap=s&&s.src==='bar'&&src==='bar'?1200:6000,again=s&&now-s.t<gap;
+  seen.set(key,{t:now,src:again?s.src:src});
+  if(again)return;
+  line?count(line,src):askFor(code);
+}
+
+// ---------- code that is not on the invoice ----------
+let asking=null;
+function askFor(code){
+  asking=code;tune([330,330],.12);try{navigator.vibrate&&navigator.vibrate([60,60,60])}catch(e){}
+  $('#hud').hidden=true;
+  $('#askt').textContent=`“${code}” no figura así en la factura`;
+  $('#askm').textContent='¿Qué renglón es? Tocalo y la próxima vez lo reconoce solo.';
+  $('#askq').value='';$('#ask').hidden=false;options();$('#ask').scrollIntoView({block:'start',behavior:'smooth'});
+}
+let hint=null;
+function options(){
+  if(!asking)return;
+  const q=norm($('#askq').value),raw=$('#askq').value.trim().toLowerCase(),n=norm(asking),ean=isEan(n),o=$('#opts');
+  const near=l=>{const c=norm(l.code);if(ean)return 9;if(c.includes(n)||n.includes(c)||tails(l.code).some(t=>n.includes(t)||t.includes(n)))return 0;return Math.min(dist(c,n),...tails(l.code).map(t=>dist(t,n)))/Math.max(4,n.length)};
+  o.innerHTML='';
+  inv.lines.filter(l=>!raw||norm(l.code).includes(q||'\u0000')||(l.desc||'').toLowerCase().includes(raw)).map(l=>({l,d:near(l),h:hint&&hint===l.id})).sort((a,b)=>b.h-a.h||full(a.l)-full(b.l)||a.d-b.d).forEach(({l,d,h})=>{
+    const b=el('button',h||d<=.34?'sug':'');b.type='button';b.append(el('b','',l.code),el('small','',`${l.desc||''}${l.desc?' · ':''}${l.got} de ${l.qty}${h?' · es lo que leí en la etiqueta':''}`));
+    b.onclick=()=>{const c=asking;endAsk();db.alias[norm(c)]=norm(l.code);save();seen.set('l'+norm(l.code),{t:Date.now(),src:'text'});count(l,'bar')};o.appendChild(b)});
+  if(!o.children.length)o.append(el('p','mute','Ningún renglón coincide.'));
+}
+$('#askq').addEventListener('input',options);
+function endAsk(){if(asking)seen.set('c'+norm(asking),{t:Date.now(),src:'text'});const was=asking;asking=null;hint=null;$('#ask').hidden=true;if(was&&stream)$('#camwrap').scrollIntoView({block:'center',behavior:'smooth'})}
+$('#askx').onclick=()=>{const c=asking;endAsk();addExtra(c);hud('gone',c,'Anotado como sobrante')};
+$('#aski').onclick=()=>endAsk();
+
+// ---------- camera ----------
+let stream=null,loop=null,zxP=null,wake=null;
+function zx(){if(!window.ZXingWASM)return null;return zxP||(zxP=Promise.resolve(ZXingWASM.prepareZXingModule({overrides:{locateFile:(f,p)=>f.endsWith('.wasm')?ZX_WASM+f:p+f},fireImmediately:true})).catch(()=>{zxP=null}))}
+async function zxRead(x){if(!window.ZXingWASM)return null;try{await zx();const r=await ZXingWASM.readBarcodes(x,{tryHarder:true,maxNumberOfSymbols:1});const h=r.find(v=>v.isValid&&v.text);return h?h.text:null}catch(e){return null}}
+$('#vivo').onclick=()=>stream?stopLive():startLive();
+async function startLive(){
+  if(!window.ZXingWASM){say('No cargó el lector de códigos. Revisá la conexión y recargá la página.',true);return}
+  try{stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:'environment',width:{ideal:1920},height:{ideal:1080}}})}
+  catch(e){stream=null;say('No se pudo abrir la cámara. Fijate de darle permiso (el candado junto a la dirección). Mientras, podés usar “Foto del código”.',true);return}
+  const v=$('#video');v.srcObject=stream;$('#camwrap').hidden=false;$('#vivo').textContent='Detener cámara';$('#msg').hidden=true;try{await v.play()}catch(e){}
+  const tr=stream.getVideoTracks()[0],cap=tr.getCapabilities?tr.getCapabilities():{};
+  try{if(cap.focusMode&&cap.focusMode.includes('continuous'))tr.applyConstraints({advanced:[{focusMode:'continuous'}]}).catch(()=>{})}catch(e){}
+  $('#torch').hidden=!cap.torch;$('#torch').setAttribute('aria-pressed','false');
+  if(cap.zoom&&cap.zoom.max>cap.zoom.min){const z=$('#zoom');z.min=cap.zoom.min;z.max=cap.zoom.max;z.step=cap.zoom.step||.1;z.value=(tr.getSettings().zoom)||cap.zoom.min;$('#zoomw').hidden=false}else $('#zoomw').hidden=true;
+  try{wake=await navigator.wakeLock.request('screen')}catch(e){}
+  const c=document.createElement('canvas'),x=c.getContext('2d',{willReadFrequently:true});let busy=false;zx();
+  loop=setInterval(async()=>{
+    if(busy||asking||!stream||!v.videoWidth)return;busy=true;
+    try{const W=v.videoWidth,H=v.videoHeight,s=Math.min(1,1280/W),cw=Math.round(W*.94*s),ch=Math.round(Math.min(H*.86,W*.86)*s);c.width=cw;c.height=ch;x.drawImage(v,(W-cw/s)/2,(H-ch/s)/2,cw/s,ch/s,0,0,cw,ch);const t=await zxRead(x.getImageData(0,0,cw,ch));if(t&&stream)read(t,'bar')}finally{busy=false}
+  },180);
+  startText();
+}
+function stopLive(){clearInterval(loop);loop=null;clearTimeout(txtT);if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;$('#video').srcObject=null;$('#camwrap').hidden=true;$('#hud').hidden=true;$('#tb').hidden=true;$('#torch').hidden=true;$('#zoomw').hidden=true;$('#vivo').textContent='Escanear en vivo';try{wake&&wake.release()}catch(e){}wake=null}
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&stream)stopLive()});
+$('#torch').onclick=async()=>{const on=$('#torch').getAttribute('aria-pressed')!=='true';try{await stream.getVideoTracks()[0].applyConstraints({advanced:[{torch:on}]});$('#torch').setAttribute('aria-pressed',String(on))}catch(e){say('No se pudo prender la linterna.',true)}};
+$('#zoom').addEventListener('input',e=>{try{stream.getVideoTracks()[0].applyConstraints({advanced:[{zoom:+e.target.value}]}).catch(()=>{})}catch(x){}});
+function modes(){$('#unit').textContent=db.byLine?'Cada escaneo: renglón completo':'Cada escaneo: 1 unidad';$('#unit').setAttribute('aria-pressed',String(db.byLine));$('#txt').setAttribute('aria-pressed',String(db.text))}
+$('#unit').onclick=()=>{db.byLine=!db.byLine;save();modes();say(db.byLine?'Un escaneo tilda el renglón entero, con todas sus unidades.':'Cada escaneo suma una unidad hasta llegar a la cantidad de la factura.')};
+$('#txt').onclick=()=>{db.text=!db.text;save();modes();if(stream)startText()};
+
+// ---------- text reader: only accepts codes that are on the invoice ----------
+let wkP=null,wkBusy=false,onProg=null;
+const script=src=>new Promise((ok,no)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=no;document.head.appendChild(s)});
+function worker(){return wkP||(wkP=(async()=>{if(!window.Tesseract)await script(OCR_SRC);return Tesseract.createWorker('eng',1,{logger:m=>{if(onProg&&m)onProg(m)}})})().catch(e=>{wkP=null;throw e}))}
+async function withWorker(fn){while(wkBusy)await new Promise(r=>setTimeout(r,60));wkBusy=true;try{return await fn(await worker())}finally{wkBusy=false}}
+function linesIn(data){ // invoice lines whose code appears in what was read
+  const out=new Set();
+  (data.blocks||[]).forEach(b=>b.paragraphs.forEach(p=>p.lines.forEach(l=>{
+    const w=l.text.toUpperCase().replace(/[^A-Z0-9\-\/. ]/g,' ').split(/\s+/).filter(Boolean),c=new Set([w.join('')]);
+    for(let i=0;i<w.length;i++)for(let k=1;k<=3&&i+k<=w.length;k++)c.add(w.slice(i,i+k).join('-'));
+    c.forEach(t=>{if(norm(t).length>=4&&/\d/.test(t)&&!isEan(norm(t))){const m=match(t);if(m)out.add(m)}});
+  })));
+  return [...out];
+}
+let txtT=null,votes=new Map(),pass=0;
+const PASS=[[700,'11'],[1000,'11'],[1000,'6'],[1400,'11']];
+function startText(){clearTimeout(txtT);votes.clear();$('#tb').hidden=!db.text||!stream;if(db.text&&stream){$('#tb').textContent='Leyendo también el texto…';txtT=setTimeout(textLoop,500)}}
+async function textLoop(){
+  const v=$('#video');if(!db.text||!stream)return;
+  try{
+    if(v.videoWidth&&!wkBusy){
+      const W=v.videoWidth,H=v.videoHeight,cw=Math.round(W*.9),ch=Math.round(Math.min(H*.6,W*.6)),c=document.createElement('canvas');c.width=cw;c.height=ch;c.getContext('2d').drawImage(v,(W-cw)/2,(H-ch)/2,cw,ch,0,0,cw,ch);
+      const [max,psm]=PASS[pass++%PASS.length];
+      const r=await withWorker(async w=>{await w.setParameters({tessedit_pageseg_mode:psm});return w.recognize(facturaPrepare(c,max,0,true),{},{blocks:true})});
+      if(!stream||!inv)return;
+      const now=Date.now(),ls=linesIn(r.data);
+      if(asking){if(ls.length===1&&hint!==ls[0].id){hint=ls[0].id;options()}}
+      else if(ls.length<=2)ls.forEach(l=>{const k=norm(l.code),a=(votes.get(k)||[]).filter(t=>now-t<9000);a.push(now);votes.set(k,a);if(a.length>=2)read(l.code,'text')});
+    }
+  }catch(e){$('#tb').textContent='No se pudo cargar el lector de texto';return}
+  if(db.text&&stream)txtT=setTimeout(textLoop,150);
+}
+$('#foto').addEventListener('change',async e=>{
+  const f=e.target.files[0];e.target.value='';if(!f||!inv)return;endAsk();say('Leyendo la foto…');
+  const z=await zxRead(f);let l=z&&match(z);
+  if(l){$('#msg').hidden=true;count(l,'bar');return}
+  try{
+    const b=await createImageBitmap(f);let ls=[];
+    await withWorker(async w=>{for(const [max,psm] of PASS){await w.setParameters({tessedit_pageseg_mode:psm});const r=await w.recognize(facturaPrepare(b,max,0,true),{},{blocks:true});linesIn(r.data).forEach(x=>ls.includes(x)||ls.push(x));if(ls.length)break}});
+    if(ls.length===1){if(z)db.alias[norm(z)]=norm(ls[0].code);count(ls[0],'text');return}
+    if(z){askFor(z);say('Elegí abajo a qué renglón corresponde.');return}
+    say(ls.length>1?'En la foto hay más de un código de la factura. Sacá la foto de uno solo.':'No encontré ningún código de la factura en la foto. Probá más cerca o escribilo a mano.',true);
+  }catch(err){z?askFor(z):say('No se pudo leer la foto.',true)}
+});
+$('#manual').addEventListener('submit',e=>{e.preventDefault();const c=$('#code').value.trim();if(!c)return;$('#code').value='';const l=match(c);if(l){count(l,'hand');if(!stream)say(`${l.code}: ${l.got} de ${l.qty}`)}else askFor(c.toUpperCase())});
+
+// ---------- control screen ----------
+function render(){
+  if(!inv)return;const t=totals(inv);
+  $('#pbar').style.width=(t.u?100*t.g/t.u:0)+'%';
+  $('#ptext').textContent=`${t.ok} de ${t.n} renglones completos · ${t.g} de ${t.u} unidades`;
+  const T=[['falta',`Falta (${t.n-t.ok})`],['ok',`Completo (${t.ok})`],['todo',`Todo (${t.n})`]],tb=$('#tabs');tb.innerHTML='';
+  T.forEach(([k,x])=>{const b=el('button','',x);b.type='button';b.setAttribute('aria-pressed',String(tab===k));b.onclick=()=>{tab=k;render()};tb.appendChild(b)});
+  const ul=$('#lines');ul.innerHTML='';
+  const show=inv.lines.filter(l=>tab==='todo'||(tab==='ok'?full(l):!full(l)));
+  show.forEach(l=>{
+    const li=el('li',(full(l)?'full':l.got?'part':'')+(l.id===lastHit?' hit':''));
+    const ck=el('button','ck',full(l)?'✓':l.got?'…':'');ck.type='button';ck.setAttribute('aria-label',full(l)?'Destildar '+l.code:'Marcar completo '+l.code);
+    ck.onclick=()=>change(()=>{l.got=full(l)?0:l.qty},l);
+    const d=el('div','cd',l.code);
+    const q=el('div','qt'),m=el('button','','−'),p=el('button','','+');m.type=p.type='button';m.disabled=l.got<1;p.disabled=full(l);m.setAttribute('aria-label','Restar uno');p.setAttribute('aria-label','Sumar uno');
+    m.onclick=()=>change(()=>{l.got--},l);p.onclick=()=>change(()=>{l.got++},l);q.append(m,el('span','',`${l.got} / ${l.qty}`),p);
+    li.append(ck,d,q);if(l.desc)li.append(el('div','ds',l.desc));ul.appendChild(li)});
+  $('#lempty').hidden=!!show.length;$('#lempty').textContent=tab==='falta'?'No falta nada.':tab==='ok'?'Todavía no hay renglones completos.':'La factura no tiene renglones.';
+  const x=$('#extra');x.innerHTML='';$('#extrab').hidden=!inv.extra.length;
+  inv.extra.forEach((e,i)=>{const li=el('li'),d=el('button','ck','×');d.type='button';d.setAttribute('aria-label','Quitar '+e.code);d.onclick=()=>change(()=>inv.extra.splice(i,1));li.append(d,el('div','cd',e.code),el('b','','× '+e.n));x.appendChild(li)});
+  const f=t.n>0&&t.ok===t.n;$('#done').hidden=!f;
+  $('#donet').textContent=`Llegaron los ${t.n} renglones (${t.u} unidades).${inv.extra.length?' Además '+(inv.extra.length===1?'vino 1 código que no está':'vinieron '+inv.extra.length+' códigos que no están')+' en la factura.':''}`;
+  $('#undo').disabled=!undo.length;if(!$('#rep').hidden)rep();
+}
+function repText(){
+  const t=totals(inv),miss=inv.lines.filter(l=>!full(l));let s=`Control de ${inv.name}\n${t.ok} de ${t.n} renglones completos, ${t.g} de ${t.u} unidades\n\n`;
+  s+=miss.length?'FALTA:\n'+miss.map(l=>`- ${l.code}: ${l.got?`faltan ${l.qty-l.got} de ${l.qty}`:`no vino (${l.qty})`}${l.desc?' - '+l.desc:''}`).join('\n'):'No falta nada.';
+  if(inv.extra.length)s+='\n\nVINO DE MÁS:\n'+inv.extra.map(e=>`- ${e.code}: ${e.n}`).join('\n');
+  return s;
+}
+function rep(){const s=repText();$('#rtext').value=s;$('#rwa').href='https://wa.me/?text='+encodeURIComponent(s)}
+$('#report').onclick=()=>{$('#rep').hidden=false;rep();tab='falta';render();$('#rep').scrollIntoView({behavior:'smooth',block:'start'})};
+$('#rcopy').onclick=async()=>{try{await navigator.clipboard.writeText($('#rtext').value);$('#rcopy').textContent='Copiado ✓';setTimeout(()=>$('#rcopy').textContent='Copiar',1500)}catch(e){$('#rtext').focus();$('#rtext').select()}};
+$('#xl').onclick=()=>{
+  if(!window.XLSX){say('No cargó el generador de Excel. Recargá la página.',true);return}
+  const rows=[['Código','Descripción','Facturado','Llegó','Falta','Estado'],...inv.lines.map(l=>[l.code,l.desc||'',l.qty,l.got,Math.max(0,l.qty-l.got),full(l)?'Completo':l.got?'Incompleto':'No vino']),...inv.extra.map(e=>[e.code,'',0,e.n,0,'No está en la factura'])];
+  const ws=XLSX.utils.aoa_to_sheet(rows);ws['!cols']=[{wch:20},{wch:56},{wch:10},{wch:8},{wch:8},{wch:22}];const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Control');
+  const a=el('a');a.href=URL.createObjectURL(new Blob([XLSX.write(wb,{bookType:'xlsx',type:'array'})],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));a.download='Control '+inv.name.replace(/[^\p{L}\p{N} ._-]/gu,'').trim()+'.xlsx';document.body.appendChild(a);a.click();a.remove();
+};
+function view(v){['home','edit','ctl'].forEach(k=>$('#v-'+k).hidden=k!==v);$('#live-head').hidden=v!=='ctl';$('#sub').hidden=v==='ctl';$('#title').textContent=v==='ctl'?inv.name:'Control de facturas';$('#conf').hidden=true;window.scrollTo(0,0)}
+function open(i){inv=i;undo=[];lastHit='';seen.clear();tab='falta';$('#rep').hidden=true;$('#msg').hidden=true;endAsk();const t=totals(i);wasFull=t.n>0&&t.ok===t.n;view('ctl');render();history.state!=='in'&&history.pushState('in','')}
+function home(){stopLive();endAsk();inv=null;draft=null;view('home');list()}
+$('#back').onclick=$('#dback').onclick=home;
+window.addEventListener('popstate',()=>{if(inv||draft)home()});
+
+// ---------- invoices ----------
+let confFn=null;
+function sure(t,f,at){$('#conft').textContent=t;confFn=f;const c=$('#conf');c.hidden=false;c.scrollIntoView({block:'center',behavior:'smooth'})}
+$('#cy').onclick=()=>{$('#conf').hidden=true;confFn&&confFn()};$('#cn').onclick=()=>{$('#conf').hidden=true};
+function list(){
+  const u=$('#invs');u.innerHTML='';$('#noinv').hidden=!!db.invs.length;$('#invh').hidden=!db.invs.length;
+  [...db.invs].sort((a,b)=>b.t-a.t).forEach(i=>{const t=totals(i),li=el('li'),x=el('button','x','×');x.type='button';x.setAttribute('aria-label','Borrar '+i.name);
+    x.onclick=e=>{e.stopPropagation();sure(`¿Borrar “${i.name}”?`,()=>{db.invs=db.invs.filter(k=>k!==i);save();list()})};
+    li.append(el('b','',i.name),el('small',t.ok===t.n?'ok':'',t.ok===t.n?`✓ Completa (${t.n} renglones)`:`${t.ok} de ${t.n} renglones · faltan ${t.u-t.g} unidades`),x);li.tabIndex=0;li.onclick=()=>open(i);li.onkeydown=e=>{if(e.key==='Enter'&&e.target===li)open(i)};u.appendChild(li)});
+}
+
+// ---------- reading the invoice ----------
+let draft=null; // {id?,name,rows:[{code,qty,desc,doubt,why,img,got,id}],pics:[],ok}
+const today=()=>{const d=new Date();return String(d.getDate()).padStart(2,'0')+'/'+String(d.getMonth()+1).padStart(2,'0')};
+async function pages(f){
+  if(f.type!=='application/pdf'&&!/\.pdf$/i.test(f.name))return [await createImageBitmap(f)];
+  if(!window.pdfjsLib)await script(PDF_SRC);
+  // the worker file is on another site: load it through a small local one
+  if(!pdfjsLib.GlobalWorkerOptions.workerSrc)pdfjsLib.GlobalWorkerOptions.workerSrc=URL.createObjectURL(new Blob([`importScripts("${PDF_WORKER}")`],{type:'text/javascript'}));
+  const d=await pdfjsLib.getDocument({data:await f.arrayBuffer(),isEvalSupported:false}).promise,out=[];
+  for(let i=1;i<=Math.min(d.numPages,12);i++){const p=await d.getPage(i),v=p.getViewport({scale:1}),vp=p.getViewport({scale:2400/Math.max(v.width,v.height)}),c=document.createElement('canvas');c.width=Math.round(vp.width);c.height=Math.round(vp.height);await p.render({canvasContext:c.getContext('2d'),viewport:vp}).promise;out.push(c)}
+  return out;
+}
+async function load(files){
+  files=[...files];if(!files.length)return;
+  const adding=!!draft;if(!adding)$('#herr').hidden=true;
+  if(adding)view('home');$('#prog').hidden=false;$('#progb').style.width='3%';$('#progt').textContent='Leyendo la factura…';$('#prog').scrollIntoView({block:'center'});
+  const d=draft||{name:'Factura '+today(),rows:[],pics:[],ok:null};
+  try{
+    const ps=[];for(const f of files)ps.push(...await pages(f));
+    let sum=[];
+    for(let i=0;i<ps.length;i++){
+      onProg=m=>{if(/load|init/i.test(m.status||''))$('#progt').textContent='Preparando el lector (solo la primera vez)…'};
+      const r=await withWorker(w=>{onProg=null;$('#progt').textContent=ps.length>1?`Leyendo la hoja ${i+1} de ${ps.length}…`:'Leyendo la factura…';return leerFactura(ps[i],w,p=>{$('#progb').style.width=Math.round(100*(i+p)/ps.length)+'%'})});
+      const pic=facturaPrepare(ps[i],1400,r.rot,false),big=r.rows.some(x=>x.doubt||x.qdoubt)?facturaPrepare(ps[i],2400,r.rot,false):pic;d.pics.push(pic.toDataURL('image/jpeg',.75));
+      r.rows.forEach(x=>{
+        const why=[x.doubt&&'el código',x.qdoubt&&'la cantidad'].filter(Boolean).join(' y ');let img='';
+        if(why){const x0=Math.max(0,x.x0-.02)*big.width,w=Math.min(big.width-x0,big.width*.52),y=Math.max(0,(x.y0-.005)*big.height),h=Math.min(big.height-y,(x.y1-x.y0+.01)*big.height),c=document.createElement('canvas');c.width=Math.round(w);c.height=Math.round(h);c.getContext('2d').drawImage(big,x0,y,w,h,0,0,c.width,c.height);img=c.toDataURL('image/jpeg',.85)}
+        d.rows.push({code:x.code,qty:x.qty,desc:x.desc,why,img})});
+      sum.push(r.complete);
+    }
+    d.ok=adding||sum.length>1?null:sum[0];
+    if(!d.rows.length)$('#herr').textContent='No encontré renglones con códigos en la imagen. Sacá la foto de frente, con la tabla completa y sin sombras, o cargala a mano.';
+    $('#herr').hidden=!!d.rows.length;$('#prog').hidden=true;
+    if(d.rows.length){draft=d;editor()}else if(adding)editor();
+  }catch(e){console.error(e);$('#prog').hidden=true;$('#herr').hidden=false;$('#herr').textContent='No se pudo leer el archivo. La primera vez hace falta internet para bajar el lector. Probá de nuevo.';if(adding)editor()}
+  onProg=null;
+}
+['#cam','#files','#more'].forEach(s=>$(s).addEventListener('change',e=>{const f=[...e.target.files];e.target.value='';if(s!=='#more')draft=null;load(f)}));
+$('#byhand').onclick=()=>{draft={name:'Factura '+today(),rows:[{code:'',qty:1,desc:''}],pics:[],ok:null};editor()};
+function editor(){
+  view('edit');history.state!=='in'&&history.pushState('in','');
+  $('#iname').value=draft.name;$('#pics').innerHTML='';
+  draft.pics.forEach(p=>{const i=el('img','pic');i.src=p;i.alt='Foto de la factura (tocá para agrandar)';i.onclick=()=>i.classList.toggle('z');$('#pics').appendChild(i)});
+  const c=$('#check');c.innerHTML='';const n=draft.rows.filter(r=>r.why).length;
+  if(draft.pics.length){
+    c.append(draft.ok?el('p','note g',`✓ Leí ${draft.rows.length} renglones y la suma coincide con la factura: están todos.`):el('p','note',`Leí ${draft.rows.length} renglones. Fijate que sean los mismos que en la factura.`));
+    if(n)c.append(el('p','note w',`${n===1?'Hay 1 renglón para revisar':`Hay ${n} renglones para revisar`}, marcado${n===1?'':'s'} en amarillo.`));
+  }
+  rows();
+}
+function rows(){
+  const u=$('#erows');u.innerHTML='';
+  draft.rows.forEach((r,i)=>{const li=el('li',r.why?'d':''),q=el('input','q'),c=el('input','c'),s=el('input','s'),x=el('button','x','×');x.type='button';
+    q.type='number';q.inputMode='numeric';q.min=1;q.value=r.qty;q.setAttribute('aria-label','Cantidad');c.value=r.code;c.placeholder='Código';c.autocapitalize='characters';c.setAttribute('aria-label','Código');s.value=r.desc||'';s.placeholder='Descripción';s.setAttribute('aria-label','Descripción');x.setAttribute('aria-label','Borrar renglón');
+    q.oninput=()=>{r.qty=Math.max(1,parseInt(q.value,10)||1)};c.oninput=()=>{r.code=c.value};s.oninput=()=>{r.desc=s.value};x.onclick=()=>{draft.rows.splice(i,1);draft.ok=null;rows()};
+    if(r.why){li.append(el('span','why','Revisá '+r.why+':'));if(r.img){const m=el('img');m.src=r.img;m.alt='Renglón en la foto';li.append(m)}}
+    li.append(q,c,x,s);u.appendChild(li)});
+  $('#start').textContent=draft.id?'Guardar cambios':'Empezar a controlar';
+}
+$('#iname').addEventListener('input',e=>{draft.name=e.target.value});
+$('#addrow').onclick=()=>{draft.rows.push({code:'',qty:1,desc:''});rows();const c=$('#erows').lastElementChild.querySelector('.c');c.focus();c.scrollIntoView({block:'center'})};
+$('#ecancel').onclick=()=>{const i=draft&&draft.id&&db.invs.find(k=>k.id===draft.id);draft=null;i?open(i):home()};
+$('#start').onclick=()=>{
+  const ls=draft.rows.filter(r=>norm(r.code)).map(r=>({id:r.id||uid(),code:r.code.trim().toUpperCase(),qty:Math.max(1,r.qty|0),desc:(r.desc||'').trim(),got:r.got||0}));
+  if(!ls.length)return;
+  const name=draft.name.trim()||'Factura '+today();let i=draft.id&&db.invs.find(k=>k.id===draft.id);
+  if(i){i.name=name;i.lines=ls;i.t=Date.now()}else{i={id:uid(),name,t:Date.now(),lines:ls,extra:[]};db.invs.push(i)}
+  draft=null;save();open(i);
+};
+$('#edit').onclick=()=>{stopLive();endAsk();draft={id:inv.id,name:inv.name,rows:inv.lines.map(l=>({...l})),pics:[],ok:null};inv=null;editor()};
+
+modes();list();
+if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
+}
+</script>
+</body>
+</html>

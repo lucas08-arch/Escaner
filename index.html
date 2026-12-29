@@ -35,6 +35,9 @@ input,select{font-size:16px;min-height:44px;border:1px solid var(--line);border-
 
 <style>
 .hero{background:var(--blue);color:#fff;padding:calc(20px + env(safe-area-inset-top)) 0 24px}
+.secs{display:flex;gap:6px;margin:0 0 16px;background:#ffffff1a;border-radius:12px;padding:4px}
+.secs a{flex:1;text-align:center;padding:9px 8px;border-radius:9px;color:#fff;text-decoration:none;font-weight:600;font-size:15px}
+.secs a[aria-current]{background:#fff;color:#0b4f8a}
 .hero h1{font-size:clamp(32px,8vw,46px);line-height:1.05;font-weight:600;margin:0 0 6px}
 .hero p{margin:0 0 14px;color:#d7e4f2;max-width:34em}
 .bars{display:block;width:100%;height:clamp(56px,13vw,96px);margin:0 0 16px}
@@ -121,6 +124,8 @@ input,select{font-size:16px;min-height:44px;border:1px solid var(--line);border-
 </style>
 <header class="hero">
   <div class="wrap">
+    <nav class="secs" id="secs" aria-label="Secciones"><a href="./" aria-current="page">Escáner de listas</a><a href="control.html">Control de facturas</a></nav>
+    <script>if(window.claude||window.top!==window)document.getElementById('secs').hidden=true</script>
     <h1>Escáner de códigos</h1>
     <p>Escaneá códigos de barras o QR. Si no hay barras, apuntá al código escrito y lo leo. Los repetidos se suman y después lo bajás a Excel.</p>
     <svg class="bars" viewBox="0 0 400 100" preserveAspectRatio="none" aria-hidden="true">
